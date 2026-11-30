@@ -6975,8 +6975,27 @@ input.reportRangeInput {
 }
 
 .publisherSmartlinkError {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-top: 12px;
   color: #a34a46;
+}
+
+.publisherSmartlinkError button {
+  appearance: none;
+  border: 1px solid #d5a5a2;
+  border-radius: 4px;
+  padding: 3px 8px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.publisherSmartlinkError button:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .smartlinkActiveCount strong {

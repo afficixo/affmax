@@ -1396,6 +1396,9 @@ export default function DashboardOverview() {
   const [publisherSmartlinkOfferIds, setPublisherSmartlinkOfferIds] = useState<string[]>([])
   const [savedPublisherSmartlinkOfferIds, setSavedPublisherSmartlinkOfferIds] = useState<string[]>([])
   const [publisherSmartlinkOffersSaving, setPublisherSmartlinkOffersSaving] = useState(false)
+  const [publisherSmartlinkOfferSaveError, setPublisherSmartlinkOfferSaveError] = useState('')
+  const publisherSmartlinkOfferSaveRunningRef = useRef(false)
+  const publisherSmartlinkOfferQueuedSaveRef = useRef<string[] | null>(null)
   const [publisherSmartlinkOfferSearch, setPublisherSmartlinkOfferSearch] = useState('')
   const [publisherSmartlinkOfferPage, setPublisherSmartlinkOfferPage] = useState(1)
   const [showPublisherSmartlinkFilters, setShowPublisherSmartlinkFilters] = useState(false)
@@ -1907,6 +1910,7 @@ export default function DashboardOverview() {
     let active = true
     setPublisherSmartlinksLoading(true)
     setPublisherSmartlinkError('')
+    setPublisherSmartlinkOfferSaveError('')
     setPublisherSmartlinkAvailableOfferIds([])
     setPublisherSmartlinkOfferIds([])
     setSavedPublisherSmartlinkOfferIds([])
@@ -3650,53 +3654,77 @@ export default function DashboardOverview() {
       setPublisherSmartlinkCreating(false)
     }
   }
-  const savePublisherSmartlinkOffers = async () => {
-    if (
-      (userRole !== 'PUBLISHER' && userRole !== 'MANAGER')
-      || publisherSmartlinkOffersSaving
-    ) return
+  const savePublisherSmartlinkOffers = async (offerIds: string[]) => {
+    if (userRole !== 'PUBLISHER' && userRole !== 'MANAGER') return
 
+    const requestedIds = [...new Set(offerIds)]
+    setPublisherSmartlinkOfferSaveError('')
+    if (publisherSmartlinkOfferSaveRunningRef.current) {
+      publisherSmartlinkOfferQueuedSaveRef.current = requestedIds
+      return
+    }
+
+    publisherSmartlinkOfferSaveRunningRef.current = true
     setPublisherSmartlinkOffersSaving(true)
     setPublisherSmartlinkError('')
+    let nextOfferIds: string[] | null = requestedIds
     try {
-      const isManager = userRole === 'MANAGER'
-      const response = await fetch(isManager ? '/api/smartlink-offers' : '/api/smartlinks', {
-        method: 'PUT',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ offerIds: [...new Set(publisherSmartlinkOfferIds)] }),
-      })
-      const payload = await response.json() as {
-        availableOfferIds?: unknown
-        offerIds?: unknown
-        error?: string
-      }
-      const availableOfferIds = payload.availableOfferIds
-      if (
-        !response.ok
-        || !Array.isArray(payload.offerIds)
-        || (!isManager && !Array.isArray(availableOfferIds))
-      ) {
-        throw new Error(payload.error || 'Unable to save your Smartlink offers')
-      }
+      while (nextOfferIds) {
+        publisherSmartlinkOfferQueuedSaveRef.current = null
+        try {
+          const isManager = userRole === 'MANAGER'
+          const response = await fetch(isManager ? '/api/smartlink-offers' : '/api/smartlinks', {
+            method: 'PUT',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ offerIds: nextOfferIds }),
+          })
+          const payload = await response.json() as {
+            availableOfferIds?: unknown
+            offerIds?: unknown
+            error?: string
+          }
+          const availableOfferIds = payload.availableOfferIds
+          if (
+            !response.ok
+            || !Array.isArray(payload.offerIds)
+            || (!isManager && !Array.isArray(availableOfferIds))
+          ) {
+            throw new Error(payload.error || 'Unable to save your Smartlink offers')
+          }
 
-      let availableIds = publisherSmartlinkAvailableOfferIds
-      if (!isManager) {
-        if (!Array.isArray(availableOfferIds)) {
-          throw new Error('Unable to load your available Smartlink offers')
+          let availableIds = publisherSmartlinkAvailableOfferIds
+          if (!isManager) {
+            if (!Array.isArray(availableOfferIds)) {
+              throw new Error('Unable to load your available Smartlink offers')
+            }
+            availableIds = availableOfferIds.filter((id): id is string => typeof id === 'string')
+          }
+          const savedIds = payload.offerIds.filter((id): id is string => typeof id === 'string')
+          setPublisherSmartlinkAvailableOfferIds(availableIds)
+          setSavedPublisherSmartlinkOfferIds(savedIds)
+          if (isManager) setSmartlinkOfferIds(savedIds)
+        } catch (saveError) {
+          const queuedIds = publisherSmartlinkOfferQueuedSaveRef.current
+          if (!queuedIds) throw saveError
+          nextOfferIds = queuedIds
+          continue
         }
-        availableIds = availableOfferIds.filter((id): id is string => typeof id === 'string')
+        nextOfferIds = publisherSmartlinkOfferQueuedSaveRef.current
       }
-      const savedIds = payload.offerIds.filter((id): id is string => typeof id === 'string')
-      setPublisherSmartlinkAvailableOfferIds(availableIds)
-      setPublisherSmartlinkOfferIds(savedIds)
-      setSavedPublisherSmartlinkOfferIds(savedIds)
-      if (isManager) setSmartlinkOfferIds(savedIds)
     } catch (saveError) {
       console.error('Unable to save Smartlink offers:', saveError)
-      setPublisherSmartlinkError(saveError instanceof Error ? saveError.message : 'Unable to save your Smartlink offers')
+      const message = saveError instanceof Error ? saveError.message : 'Unable to save your Smartlink offers'
+      setPublisherSmartlinkOfferSaveError(message)
+      setPublisherSmartlinkError(message)
     } finally {
+      publisherSmartlinkOfferSaveRunningRef.current = false
       setPublisherSmartlinkOffersSaving(false)
+      const queuedIds = publisherSmartlinkOfferQueuedSaveRef.current
+      if (queuedIds) {
+        publisherSmartlinkOfferQueuedSaveRef.current = null
+        void savePublisherSmartlinkOffers(queuedIds)
+      }
     }
   }
   const publisherSmartlinkUrl = (id: string) => {
@@ -5531,7 +5559,21 @@ export default function DashboardOverview() {
                 Choose Offers
               </button>
             </div>
-            {publisherSmartlinkError && <p className={styles.publisherSmartlinkError} role="alert">{publisherSmartlinkError}</p>}
+            {publisherSmartlinkError && publisherSmartlinkError !== publisherSmartlinkOfferSaveError && (
+              <p className={styles.publisherSmartlinkError} role="alert">{publisherSmartlinkError}</p>
+            )}
+            {publisherSmartlinkOfferSaveError && (
+              <div className={styles.publisherSmartlinkError} role="alert">
+                <span>{publisherSmartlinkOfferSaveError}</span>
+                <button
+                  type="button"
+                  disabled={publisherSmartlinkOffersSaving}
+                  onClick={() => void savePublisherSmartlinkOffers(publisherSmartlinkOfferIds)}
+                >
+                  Retry save
+                </button>
+              </div>
+            )}
             {publisherSmartlinkView === 'offers' ? (
             <section
               id="publisher-smartlink-offers-panel"
@@ -5624,21 +5666,6 @@ export default function DashboardOverview() {
                   />
                 </label>
               </div>
-              <div className={styles.campaignBulkActions}>
-                <span>
-                  {publisherSmartlinkOfferIds.length} selected of {publisherSmartlinkAvailableOfferIds.length} available
-                </span>
-                <button
-                  type="button"
-                  disabled={
-                    !publisherSmartlinkOffersAreDirty
-                    || publisherSmartlinkOffersSaving
-                  }
-                  onClick={() => void savePublisherSmartlinkOffers()}
-                >
-                  {publisherSmartlinkOffersSaving ? 'Saving…' : 'Save offer selection'}
-                </button>
-              </div>
               <div className={styles.campaignTableWrap}>
                 <table className={`${styles.campaignTable} ${styles.campaignTableSmartlink}`}>
                   <thead>
@@ -5661,18 +5688,18 @@ export default function DashboardOverview() {
                             title={userRole === 'MANAGER'
                               ? 'Select all visible active offers for your Smartlinks'
                               : 'Select all visible approved offers for your Smartlinks'}
-                            disabled={!visiblePublisherSmartlinkOffers.length || publisherSmartlinkOffersSaving}
+                            disabled={!visiblePublisherSmartlinkOffers.length || publisherSmartlinksLoading}
                             onChange={() => {
                               const visibleIds = new Set(visiblePublisherSmartlinkOffers.map((campaign) => campaign.id))
-                              setPublisherSmartlinkOfferIds((current) => {
-                                const next = new Set(current)
-                                if (allVisiblePublisherSmartlinkOffersSelected) {
-                                  visibleIds.forEach((id) => next.delete(id))
-                                } else {
-                                  visibleIds.forEach((id) => next.add(id))
-                                }
-                                return [...next]
-                              })
+                              const next = new Set(publisherSmartlinkOfferIds)
+                              if (allVisiblePublisherSmartlinkOffersSelected) {
+                                visibleIds.forEach((id) => next.delete(id))
+                              } else {
+                                visibleIds.forEach((id) => next.add(id))
+                              }
+                              const nextOfferIds = [...next]
+                              setPublisherSmartlinkOfferIds(nextOfferIds)
+                              void savePublisherSmartlinkOffers(nextOfferIds)
                             }}
                           />
                         </div>
@@ -5704,13 +5731,14 @@ export default function DashboardOverview() {
                             <input
                               type="checkbox"
                               checked={selected}
-                              disabled={publisherSmartlinkOffersSaving}
                               aria-label={`Select offer ${campaign.id} - ${campaign.name} for your Smartlinks`}
-                              onChange={() => setPublisherSmartlinkOfferIds((current) => (
-                                current.includes(campaign.id)
-                                  ? current.filter((id) => id !== campaign.id)
-                                  : [...current, campaign.id]
-                              ))}
+                              onChange={() => {
+                                const nextOfferIds = publisherSmartlinkOfferIds.includes(campaign.id)
+                                  ? publisherSmartlinkOfferIds.filter((id) => id !== campaign.id)
+                                  : [...publisherSmartlinkOfferIds, campaign.id]
+                                setPublisherSmartlinkOfferIds(nextOfferIds)
+                                void savePublisherSmartlinkOffers(nextOfferIds)
+                              }}
                             />
                           </td>
                           <td>{campaign.id}</td>
@@ -5814,7 +5842,9 @@ export default function DashboardOverview() {
             >
               {publisherSmartlinkOffersAreDirty && (
                 <p className={styles.publisherSmartlinkSelectionNotice}>
-                  Save your offer selection before creating a Smartlink.
+                  {publisherSmartlinkOfferSaveError
+                    ? 'Your offer selection could not be saved. Retry in Choose Offers before creating a Smartlink.'
+                    : 'Your offer selection is saving. You can create a Smartlink when it finishes.'}
                 </p>
               )}
             <form className={styles.publisherSmartlinkForm} onSubmit={(event) => void createPublisherSmartlink(event)}>
