@@ -818,8 +818,12 @@ type AccountDetailsForm = {
   companyCountry: string
   leadNotifications: boolean
   campaignEmailUpdates: boolean
-  marketplaceEpcLimit: number
-  marketplaceEpcLimitAvailable: boolean
+  marketplaceEpcLimitsByGeo: Array<{ countryCode: string; limit: string }>
+  marketplaceEpcLimitsAvailable: boolean
+}
+
+type AccountDetailsProfile = Omit<AccountDetailsForm, 'marketplaceEpcLimitsByGeo'> & {
+  marketplaceEpcLimitsByGeo?: Record<string, number>
 }
 
 type SupportMessageRecord = {
@@ -860,8 +864,8 @@ const emptyAccountDetails: AccountDetailsForm = {
   companyCountry: '',
   leadNotifications: true,
   campaignEmailUpdates: true,
-  marketplaceEpcLimit: 0.16,
-  marketplaceEpcLimitAvailable: false,
+  marketplaceEpcLimitsByGeo: [],
+  marketplaceEpcLimitsAvailable: false,
 }
 
 /** Crack Bounty `#reportrange` label: "Nov 5, 2026" */
@@ -1529,7 +1533,7 @@ export default function DashboardOverview() {
 
   useEffect(() => {
     let active = true
-    const applyProfile = (profile: AccountDetailsForm & {
+    const applyProfile = (profile: AccountDetailsProfile & {
       publisherNumber?: number | null
       createdAt?: string | null
       lastLogin?: string | null
@@ -1551,10 +1555,10 @@ export default function DashboardOverview() {
         companyCountry: profile.companyCountry || '',
         leadNotifications: profile.leadNotifications !== false,
         campaignEmailUpdates: profile.campaignEmailUpdates !== false,
-        marketplaceEpcLimit: typeof profile.marketplaceEpcLimit === 'number'
-          ? profile.marketplaceEpcLimit
-          : 0.16,
-        marketplaceEpcLimitAvailable: profile.marketplaceEpcLimitAvailable === true,
+        marketplaceEpcLimitsByGeo: Object.entries(profile.marketplaceEpcLimitsByGeo || {})
+          .sort(([first], [second]) => first.localeCompare(second))
+          .map(([countryCode, limit]) => ({ countryCode, limit: String(limit) })),
+        marketplaceEpcLimitsAvailable: profile.marketplaceEpcLimitsAvailable === true,
       })
       setAccountProfile({
         publisherNumber: typeof profile.publisherNumber === 'number' ? profile.publisherNumber : null,
@@ -1602,7 +1606,7 @@ export default function DashboardOverview() {
       .then(async (response) => {
         if (!response.ok) return
         const data = await response.json() as {
-          profile?: AccountDetailsForm & {
+          profile?: AccountDetailsProfile & {
             publisherNumber?: number | null
             createdAt?: string | null
             lastLogin?: string | null
@@ -3179,6 +3183,23 @@ export default function DashboardOverview() {
     setAccountSaving(true)
     setPageNotice('')
     try {
+      const marketplaceEpcLimitsByGeo: Record<string, number> = {}
+      if (userRole === 'MANAGER' && accountDetails.marketplaceEpcLimitsAvailable) {
+        for (const row of accountDetails.marketplaceEpcLimitsByGeo) {
+          const countryCode = row.countryCode.trim().toUpperCase()
+          const limit = Number(row.limit)
+          if (!/^[A-Z]{2}$/.test(countryCode) || countryCode === 'XX') {
+            throw new Error('Enter a valid two-letter country code for each GEO limit.')
+          }
+          if (!row.limit.trim() || !Number.isFinite(limit) || limit < 0) {
+            throw new Error('Each GEO EPC limit must be a non-negative number.')
+          }
+          if (Object.prototype.hasOwnProperty.call(marketplaceEpcLimitsByGeo, countryCode)) {
+            throw new Error(`The GEO limit for ${countryCode} is listed more than once.`)
+          }
+          marketplaceEpcLimitsByGeo[countryCode] = limit
+        }
+      }
       const response = await fetch('/api/account/profile', {
         method: 'PATCH',
         credentials: 'include',
@@ -3202,18 +3223,21 @@ export default function DashboardOverview() {
           companyCountry: accountDetails.companyCountry,
           leadNotifications: accountDetails.leadNotifications,
           campaignEmailUpdates: accountDetails.campaignEmailUpdates,
-          ...(userRole === 'MANAGER' && accountDetails.marketplaceEpcLimitAvailable
-            ? { marketplaceEpcLimit: accountDetails.marketplaceEpcLimit }
+          ...(userRole === 'MANAGER' && accountDetails.marketplaceEpcLimitsAvailable
+            ? { marketplaceEpcLimitsByGeo }
             : {}),
         }),
       })
-      const data = await response.json() as { profile?: AccountDetailsForm; error?: string }
+      const data = await response.json() as { profile?: AccountDetailsProfile; error?: string }
       if (!response.ok || !data.profile) {
         throw new Error(data.error || 'Unable to save account details')
       }
       setAccountDetails((current) => ({
         ...current,
         ...data.profile!,
+        marketplaceEpcLimitsByGeo: Object.entries(data.profile!.marketplaceEpcLimitsByGeo || {})
+          .sort(([first], [second]) => first.localeCompare(second))
+          .map(([countryCode, limit]) => ({ countryCode, limit: String(limit) })),
         email: data.profile!.email || current.email,
       }))
       setUserName([data.profile.firstName, data.profile.lastName].filter(Boolean).join(' ') || userName)
@@ -6985,25 +7009,79 @@ export default function DashboardOverview() {
                   </label>
                 </div>
                 {userRole === 'MANAGER' && (
-                  <label className={styles.dataField}>
-                    Marketplace conversion EPC limit ($)
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      disabled={!accountDetails.marketplaceEpcLimitAvailable}
-                      value={accountDetails.marketplaceEpcLimit}
-                      onChange={(event) => setAccountDetails((current) => ({
+                  <div className={styles.marketplaceGeoLimitList}>
+                    <p className={styles.marketplaceGeoLimitNotice}>
+                      Only configured target GEOs have an EPC cap. Unconfigured and unknown GEOs have no cap.
+                      {!accountDetails.marketplaceEpcLimitsAvailable
+                        && ' Apply the GEO EPC limits database migration to configure caps.'}
+                    </p>
+                    {accountDetails.marketplaceEpcLimitsByGeo.map((row, index) => (
+                      <div className={styles.marketplaceGeoLimitRow} key={`${row.countryCode}-${index}`}>
+                        <label className={styles.dataField}>
+                          GEO country code
+                          <input
+                            type="text"
+                            maxLength={2}
+                            placeholder="US"
+                            disabled={!accountDetails.marketplaceEpcLimitsAvailable}
+                            value={row.countryCode}
+                            onChange={(event) => setAccountDetails((current) => ({
+                              ...current,
+                              marketplaceEpcLimitsByGeo: current.marketplaceEpcLimitsByGeo.map((item, itemIndex) => (
+                                itemIndex === index
+                                  ? { ...item, countryCode: event.target.value.toUpperCase() }
+                                  : item
+                              )),
+                            }))}
+                          />
+                        </label>
+                        <label className={styles.dataField}>
+                          EPC limit ($)
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            disabled={!accountDetails.marketplaceEpcLimitsAvailable}
+                            value={row.limit}
+                            onChange={(event) => setAccountDetails((current) => ({
+                              ...current,
+                              marketplaceEpcLimitsByGeo: current.marketplaceEpcLimitsByGeo.map((item, itemIndex) => (
+                                itemIndex === index ? { ...item, limit: event.target.value } : item
+                              )),
+                            }))}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className={styles.pageSecondaryButton}
+                          aria-label={`Remove ${row.countryCode || 'GEO'} limit`}
+                          disabled={!accountDetails.marketplaceEpcLimitsAvailable}
+                          onClick={() => setAccountDetails((current) => ({
+                            ...current,
+                            marketplaceEpcLimitsByGeo: current.marketplaceEpcLimitsByGeo.filter((_, itemIndex) => itemIndex !== index),
+                          }))}
+                        >
+                          <Trash2 size={14} />
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      className={styles.pageSecondaryButton}
+                      disabled={!accountDetails.marketplaceEpcLimitsAvailable}
+                      onClick={() => setAccountDetails((current) => ({
                         ...current,
-                        marketplaceEpcLimit: Number(event.target.value),
+                        marketplaceEpcLimitsByGeo: [
+                          ...current.marketplaceEpcLimitsByGeo,
+                          { countryCode: '', limit: '' },
+                        ],
                       }))}
-                    />
-                    <small>
-                      {accountDetails.marketplaceEpcLimitAvailable
-                        ? <>Marketplace conversions are acknowledged but not saved when the publisher&apos;s EPC for today is above this limit.</>
-                        : 'The database schema must be updated before you can change this limit. The default $0.16 limit is still enforced.'}
-                    </small>
-                  </label>
+                    >
+                      <Plus size={14} />
+                      Add GEO limit
+                    </button>
+                  </div>
                 )}
                 <button type="button" className={styles.pagePrimaryButton} disabled={accountSaving} onClick={() => void saveAccountDetails()}>
                   {accountSaving ? 'Saving…' : 'Save'}

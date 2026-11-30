@@ -5,8 +5,9 @@ import { getTokenFromCookie, getUserFromToken } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
 import { ensurePublisherNumber } from '@/lib/db/user'
 import {
-  DEFAULT_MARKETPLACE_EPC_LIMIT,
-  getMarketplaceEpcLimit,
+  getMarketplaceEpcSettings,
+  normalizeMarketplaceEpcLimitsByGeo,
+  type MarketplaceEpcLimitsByGeo,
 } from '@/lib/marketplace-epc'
 
 function splitFullName(fullName?: string | null) {
@@ -115,7 +116,10 @@ function serializeProfile(user: {
   role: string
   createdAt: Date
   lastLogin: Date | null
-}, epcSetting?: { limit: number; available: boolean }) {
+}, epcSetting?: {
+  limitsByGeo: MarketplaceEpcLimitsByGeo
+  available: boolean
+}) {
   const split = splitFullName(user.fullName)
   const location = expandPackedAddress({
     address: user.address || '',
@@ -145,8 +149,8 @@ function serializeProfile(user: {
     campaignEmailUpdates: user.campaignEmailUpdates,
     ...(user.role === 'MANAGER'
       ? {
-          marketplaceEpcLimit: epcSetting?.limit ?? DEFAULT_MARKETPLACE_EPC_LIMIT,
-          marketplaceEpcLimitAvailable: epcSetting?.available ?? false,
+          marketplaceEpcLimitsByGeo: epcSetting?.limitsByGeo ?? {},
+          marketplaceEpcLimitsAvailable: epcSetting?.available ?? false,
         }
       : {}),
     publisherNumber: user.publisherNumber,
@@ -175,7 +179,7 @@ export async function GET(request: Request) {
     }
 
     const epcSetting = user.role === 'MANAGER'
-      ? await getMarketplaceEpcLimit(user.id)
+      ? await getMarketplaceEpcSettings(user.id)
       : undefined
     return NextResponse.json(
       { profile: serializeProfile(profile, epcSetting) },
@@ -201,7 +205,10 @@ export async function PATCH(request: Request) {
     const hasIdentityField = ['firstName', 'lastName', 'email'].some((field) => (
       Object.prototype.hasOwnProperty.call(body, field)
     ))
-    const hasMarketplaceEpcLimit = Object.prototype.hasOwnProperty.call(body, 'marketplaceEpcLimit')
+    const hasMarketplaceEpcLimitsByGeo = Object.prototype.hasOwnProperty.call(body, 'marketplaceEpcLimitsByGeo')
+    const marketplaceEpcLimitsByGeo = hasMarketplaceEpcLimitsByGeo
+      ? normalizeMarketplaceEpcLimitsByGeo(body.marketplaceEpcLimitsByGeo)
+      : null
     const identityData: Prisma.UserUpdateInput = {}
     if (hasIdentityField && user.role !== 'MANAGER') {
       return NextResponse.json(
@@ -209,28 +216,23 @@ export async function PATCH(request: Request) {
         { status: 403, headers: getCorsHeaders(origin) },
       )
     }
-    if (hasMarketplaceEpcLimit && user.role !== 'MANAGER') {
+    if (hasMarketplaceEpcLimitsByGeo && user.role !== 'MANAGER') {
       return NextResponse.json(
-        { error: 'Only managers can update the marketplace EPC limit' },
+        { error: 'Only managers can update marketplace EPC limits' },
         { status: 403, headers: getCorsHeaders(origin) },
       )
     }
-    if (
-      hasMarketplaceEpcLimit
-      && (typeof body.marketplaceEpcLimit !== 'number'
-        || !Number.isFinite(body.marketplaceEpcLimit)
-        || body.marketplaceEpcLimit < 0)
-    ) {
+    if (hasMarketplaceEpcLimitsByGeo && !marketplaceEpcLimitsByGeo) {
       return NextResponse.json(
-        { error: 'Marketplace EPC limit must be a non-negative number' },
+        { error: 'GEO EPC limits must use two-letter country codes and non-negative numbers' },
         { status: 400, headers: getCorsHeaders(origin) },
       )
     }
 
     const epcSetting = user.role === 'MANAGER'
-      ? await getMarketplaceEpcLimit(user.id)
+      ? await getMarketplaceEpcSettings(user.id)
       : undefined
-    if (hasMarketplaceEpcLimit && !epcSetting?.available) {
+    if (hasMarketplaceEpcLimitsByGeo && !epcSetting?.available) {
       return NextResponse.json(
         { error: 'Marketplace EPC limit is unavailable until the database schema is updated.' },
         { status: 503, headers: getCorsHeaders(origin) },
@@ -307,30 +309,33 @@ export async function PATCH(request: Request) {
     const leadNotifications = typeof body?.leadNotifications === 'boolean' ? body.leadNotifications : undefined
     const campaignEmailUpdates = typeof body?.campaignEmailUpdates === 'boolean' ? body.campaignEmailUpdates : undefined
 
+    const updateData: Prisma.UserUpdateInput = {
+      ...identityData,
+      address,
+      city,
+      state,
+      zipCode,
+      country,
+      companyName,
+      companyAddress,
+      companyCity,
+      companyState,
+      companyZipCode,
+      companyCountry,
+      ...(leadNotifications === undefined ? {} : { leadNotifications }),
+      ...(campaignEmailUpdates === undefined ? {} : { campaignEmailUpdates }),
+    }
+    if (hasMarketplaceEpcLimitsByGeo && marketplaceEpcLimitsByGeo) {
+      updateData.marketplaceEpcLimitsByGeo = marketplaceEpcLimitsByGeo
+    }
     const profile = await prisma.user.update({
       where: { id: user.id },
-      data: {
-        ...identityData,
-        address,
-        city,
-        state,
-        zipCode,
-        country,
-        companyName,
-        companyAddress,
-        companyCity,
-        companyState,
-        companyZipCode,
-        companyCountry,
-        ...(leadNotifications === undefined ? {} : { leadNotifications }),
-        ...(campaignEmailUpdates === undefined ? {} : { campaignEmailUpdates }),
-        ...(hasMarketplaceEpcLimit ? { marketplaceEpcLimit: body.marketplaceEpcLimit } : {}),
-      },
+      data: updateData,
       select: profileSelect,
     })
 
-    const nextEpcSetting = epcSetting && hasMarketplaceEpcLimit
-      ? { limit: body.marketplaceEpcLimit as number, available: true }
+    const nextEpcSetting = epcSetting && hasMarketplaceEpcLimitsByGeo && marketplaceEpcLimitsByGeo
+      ? { ...epcSetting, limitsByGeo: marketplaceEpcLimitsByGeo }
       : epcSetting
     return NextResponse.json(
       { profile: serializeProfile(profile, nextEpcSetting) },

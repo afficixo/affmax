@@ -27,7 +27,7 @@ The product is designed to make that experience feel straightforward: a consider
 
 ## Marketplace conversion EPC limit
 
-Managers can set a marketplace conversion EPC limit under Account > Settings. It defaults to $0.16 and compares against each publisher's current UTC-day EPC (non-reversed conversion revenue divided by unique clicks). If EPC is above the limit, inbound marketplace callbacks are acknowledged but no conversion is saved.
+Managers can set country-specific marketplace conversion EPC limits under Account > Settings. There is no global fallback: unconfigured and unknown GEOs have no EPC cap. For each incoming conversion, the local offer's target GEO selects the limit. EPC uses current UTC-day non-reversed conversion revenue divided by unique clicks for that GEO, matching the Geo report's attribution. If EPC is above the configured limit, the inbound marketplace callback is acknowledged but no conversion is saved.
 
 ## A focused foundation
 

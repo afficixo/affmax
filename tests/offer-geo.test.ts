@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   offerGeoCountryCode,
   offerMatchesVisitorCountry,
+  offerReportGeoCountryCode,
   visitorCountryCodeFromHeaders,
 } from '../src/lib/offer-geo'
 
@@ -20,6 +21,12 @@ test('falls back to the offer country when no target country code is available',
 
 test('does not convert a global offer into a visitor country', () => {
   assert.equal(offerGeoCountryCode({ country: 'GLOBAL', countries: ['GLOBAL'] }), null)
+})
+
+test('uses Geo report target-GEO precedence for EPC attribution', () => {
+  assert.equal(offerReportGeoCountryCode({ country: 'US', countries: ['JP'] }), 'US')
+  assert.equal(offerReportGeoCountryCode({ country: 'GLOBAL', countries: ['jp', 'CA'] }), 'JP')
+  assert.equal(offerReportGeoCountryCode({ country: 'GLOBAL', countries: ['GLOBAL'] }), null)
 })
 
 test('matches offers against any of their configured countries', () => {

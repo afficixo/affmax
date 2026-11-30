@@ -3629,6 +3629,33 @@ input.reportRangeInput {
   height: 15px;
 }
 
+.marketplaceGeoLimitList {
+  display: grid;
+  gap: 10px;
+  max-width: 720px;
+}
+
+.marketplaceGeoLimitNotice {
+  color: #58666e;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.marketplaceGeoLimitRow {
+  display: grid;
+  grid-template-columns: minmax(100px, 0.8fr) minmax(140px, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.marketplaceGeoLimitRow .dataField {
+  max-width: none;
+}
+
+.marketplaceGeoLimitRow button {
+  min-height: 34px;
+}
+
 .passwordPanel {
   min-height: 0;
   padding: 12px 15px 16px;
@@ -10663,6 +10690,16 @@ a.offerAction {
     width: 18px;
     height: 18px;
     margin-top: 1px;
+  }
+
+  .marketplaceGeoLimitRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .marketplaceGeoLimitRow button {
+    grid-column: 1 / -1;
+    justify-content: center;
   }
 
   .accountDetailsPanel .pagePrimaryButton,

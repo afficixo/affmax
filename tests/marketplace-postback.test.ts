@@ -7,7 +7,9 @@ import {
 import { Prisma } from '@prisma/client'
 import {
   evaluateMarketplaceEpc,
-  isMissingMarketplaceEpcLimitColumn,
+  getMarketplaceEpcLimitForGeo,
+  isMissingMarketplaceEpcGeoLimitsColumn,
+  normalizeMarketplaceEpcLimitsByGeo,
 } from '../src/lib/marketplace-epc'
 import { hasRequiredMarketplacePostbackTokens } from '../src/lib/postback-tokens'
 
@@ -110,11 +112,34 @@ test('calculates current EPC from revenue and unique clicks and applies the limi
   })
 })
 
-test('only treats the missing EPC setting column as a pending schema migration', () => {
-  const missingEpcColumn = new Prisma.PrismaClientKnownRequestError('Missing column', {
+test('uses configured GEO limits and leaves unconfigured GEOs uncapped', () => {
+  const limits = normalizeMarketplaceEpcLimitsByGeo({ us: 0.1, JP: 0.2 })
+
+  assert.ok(limits)
+  assert.deepEqual(limits, { US: 0.1, JP: 0.2 })
+  assert.equal(getMarketplaceEpcLimitForGeo(limits, 'us'), 0.1)
+  assert.equal(getMarketplaceEpcLimitForGeo(limits, 'CA'), undefined)
+  assert.equal(getMarketplaceEpcLimitForGeo(limits, 'XX'), undefined)
+})
+
+test('rejects invalid and ambiguous country-specific EPC limits', () => {
+  assert.equal(normalizeMarketplaceEpcLimitsByGeo([]), null)
+  assert.equal(normalizeMarketplaceEpcLimitsByGeo({ US: -0.01 }), null)
+  assert.equal(normalizeMarketplaceEpcLimitsByGeo({ XX: 0.1 }), null)
+  assert.equal(normalizeMarketplaceEpcLimitsByGeo({ US: 0.1, us: 0.2 }), null)
+  assert.equal(normalizeMarketplaceEpcLimitsByGeo({ USA: 0.1 }), null)
+})
+
+test('only treats a missing GEO EPC settings column as a pending schema migration', () => {
+  const missingLegacyEpcColumn = new Prisma.PrismaClientKnownRequestError('Missing column', {
     code: 'P2022',
     clientVersion: 'test',
     meta: { column: 'users.marketplaceEpcLimit' },
+  })
+  const missingGeoEpcColumn = new Prisma.PrismaClientKnownRequestError('Missing column', {
+    code: 'P2022',
+    clientVersion: 'test',
+    meta: { column: 'users.marketplaceEpcLimitsByGeo' },
   })
   const missingOtherColumn = new Prisma.PrismaClientKnownRequestError('Missing column', {
     code: 'P2022',
@@ -122,7 +147,8 @@ test('only treats the missing EPC setting column as a pending schema migration',
     meta: { column: 'users.email' },
   })
 
-  assert.equal(isMissingMarketplaceEpcLimitColumn(missingEpcColumn), true)
-  assert.equal(isMissingMarketplaceEpcLimitColumn(missingOtherColumn), false)
-  assert.equal(isMissingMarketplaceEpcLimitColumn(new Error('database unavailable')), false)
+  assert.equal(isMissingMarketplaceEpcGeoLimitsColumn(missingLegacyEpcColumn), false)
+  assert.equal(isMissingMarketplaceEpcGeoLimitsColumn(missingGeoEpcColumn), true)
+  assert.equal(isMissingMarketplaceEpcGeoLimitsColumn(missingOtherColumn), false)
+  assert.equal(isMissingMarketplaceEpcGeoLimitsColumn(new Error('database unavailable')), false)
 })

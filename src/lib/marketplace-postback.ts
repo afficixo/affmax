@@ -7,8 +7,10 @@ import {
 } from '@/lib/postback-tokens'
 import {
   evaluateMarketplaceEpc,
-  getMarketplaceEpcLimit,
+  getMarketplaceEpcLimitForGeo,
+  getMarketplaceEpcSettings,
 } from '@/lib/marketplace-epc'
+import { offerReportGeoCountryCode } from '@/lib/offer-geo'
 import { decodeTrackingId } from '@/lib/tracking'
 
 type StoredMarketplacePostbackTokens = {
@@ -258,12 +260,12 @@ export async function ingestMarketplacePostback(
   const offer = cmpid
     ? await prisma.campaignOffer.findUnique({
         where: { marketplaceOfferId: cmpid },
-        select: { id: true, name: true, payout: true, status: true },
+        select: { id: true, name: true, payout: true, status: true, country: true, countries: true },
       })
     : legacyOfferId
       ? await prisma.campaignOffer.findUnique({
           where: { id: legacyOfferId },
-          select: { id: true, name: true, payout: true, status: true },
+          select: { id: true, name: true, payout: true, status: true, country: true, countries: true },
         })
       : null
   if (!offer) {
@@ -319,11 +321,15 @@ export async function ingestMarketplacePostback(
     }
   }
 
-  const epcSetting = await getMarketplaceEpcLimit(config.userId)
+  const epcSetting = await getMarketplaceEpcSettings(config.userId)
   if (!epcSetting.available) {
-    console.error('Marketplace EPC limit migration is pending; enforcing the default $0.16 threshold.')
+    console.error('Marketplace GEO EPC limits migration is pending; no GEO overrides are available.')
   }
-  const epcLimit = epcSetting.limit
+  const offerGeo = offerReportGeoCountryCode(offer) || 'XX'
+  const epcLimit = getMarketplaceEpcLimitForGeo(
+    epcSetting.limitsByGeo,
+    offerGeo,
+  )
   const todayStart = startOfUtcDay()
 
   try {
@@ -339,30 +345,55 @@ export async function ingestMarketplacePostback(
         return { kind: 'duplicate' as const, leadId: existingAfterLock.id }
       }
 
-      const [todayRevenue, todayClicks] = await Promise.all([
-        transaction.conversionLead.aggregate({
-          where: {
-            userId: publisher.id,
-            createdAt: { gte: todayStart },
-            OR: [{ status: { not: 'Reversed' } }, { status: null }],
-          },
-          _sum: { payout: true },
-        }),
-        transaction.offerClick.count({
-          where: {
-            publisherNumber,
-            isUnique: true,
-            createdAt: { gte: todayStart },
-          },
-        }),
-      ])
-      const epcDecision = evaluateMarketplaceEpc(
-        Number(todayRevenue._sum.payout ?? 0),
-        todayClicks,
-        epcLimit,
-      )
-      if (epcDecision.suppressed) {
-        return { kind: 'suppressed' as const, publisherEpc: epcDecision.publisherEpc }
+      if (epcLimit !== undefined) {
+        const [todayRevenue, todayClicks] = await Promise.all([
+          transaction.$queryRaw<Array<{ revenue: number | null }>>`
+            SELECT COALESCE(SUM(lead."payout"), 0) AS "revenue"
+            FROM "conversion_leads" AS lead
+            LEFT JOIN "campaign_offers" AS offer ON offer."id" = lead."offerId"
+            WHERE lead."userId" = ${publisher.id}
+              AND lead."createdAt" >= ${todayStart}
+              AND (lead."status" IS NULL OR lead."status" <> 'Reversed')
+              AND CASE
+                WHEN UPPER(BTRIM(offer."country")) ~ '^[A-Z]{2}$'
+                  AND UPPER(BTRIM(offer."country")) <> 'XX'
+                  THEN UPPER(BTRIM(offer."country"))
+                WHEN UPPER(BTRIM(offer."countries"[1])) ~ '^[A-Z]{2}$'
+                  AND UPPER(BTRIM(offer."countries"[1])) <> 'XX'
+                  THEN UPPER(BTRIM(offer."countries"[1]))
+                ELSE 'XX'
+              END = ${offerGeo}
+          `,
+          transaction.offerClick.count({
+            where: {
+              publisherNumber,
+              isUnique: true,
+              createdAt: { gte: todayStart },
+              ...(offerGeo === 'XX'
+                ? {
+                    OR: [
+                      { countryCode: null },
+                      { countryCode: '' },
+                      { countryCode: { equals: 'XX', mode: 'insensitive' as const } },
+                    ],
+                  }
+                : { countryCode: { equals: offerGeo, mode: 'insensitive' as const } }),
+            },
+          }),
+        ])
+        const epcDecision = evaluateMarketplaceEpc(
+          Number(todayRevenue[0]?.revenue ?? 0),
+          todayClicks,
+          epcLimit,
+        )
+        if (epcDecision.suppressed) {
+          return {
+            kind: 'suppressed' as const,
+            publisherEpc: epcDecision.publisherEpc,
+            epcLimit,
+            offerGeo,
+          }
+        }
       }
 
       const lead = await transaction.conversionLead.create({
@@ -420,7 +451,7 @@ export async function ingestMarketplacePostback(
         offerId: offer.id,
         payout,
         publisherEpc: ingestion.publisherEpc,
-        epcLimit,
+        epcLimit: ingestion.epcLimit,
       }
     }
     const { lead } = ingestion

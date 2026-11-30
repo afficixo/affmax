@@ -16,6 +16,13 @@ export function offerGeoCountryCode(
   return normalizeCountryCode(country) || normalizeCountryCode(offer.country)
 }
 
+export function offerReportGeoCountryCode(
+  offer: Pick<IncentiveWidgetOffer, 'country' | 'countries'>,
+): string | null {
+  return normalizeCountryCode(offer.country)
+    || normalizeCountryCode(offer.countries?.[0])
+}
+
 export function visitorCountryCodeFromHeaders(headers: Headers): string | null {
   return normalizeCountryCode(headers.get('x-vercel-ip-country'))
     || normalizeCountryCode(headers.get('cf-ipcountry'))

@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db/prisma'
 import { lookupCountryCode } from '@/lib/ip2location'
 import { isCreditedConversionStatus } from '@/lib/conversion-reversal'
-import { offerGeoCountryCode } from '@/lib/offer-geo'
+import { offerGeoCountryCode, offerReportGeoCountryCode } from '@/lib/offer-geo'
 import { buildOfferClickDuplicateWhere } from '@/lib/offer-click-dedupe'
 
 export type AnalyticsScope = {
@@ -60,11 +60,6 @@ function subIdReportParts(first: string | null) {
     key: JSON.stringify([subId1]),
     label: subId1 || '(none)',
   }
-}
-
-function usableCountryCode(country: string | null | undefined): string {
-  const code = String(country || '').trim().toUpperCase()
-  return /^[A-Z]{2}$/.test(code) ? code : ''
 }
 
 export async function getOverviewStats(scope: AnalyticsScope) {
@@ -386,8 +381,7 @@ export async function getReportData(
       }
     } else if (type === 'geo') {
       const offer = offerById.get(lead.offerId || '')
-      const key = usableCountryCode(offer?.country)
-        || usableCountryCode(offer?.countries[0])
+      const key = (offer ? offerReportGeoCountryCode(offer) : null)
         || 'XX'
       const bucket = ensure(key, countryLabel(key))
       bucket.leads += 1
