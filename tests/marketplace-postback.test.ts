@@ -4,6 +4,11 @@ import {
   buildMarketplacePostbackUrl,
   mapPublisherSubIds,
 } from '../src/lib/marketplace-postback'
+import { Prisma } from '@prisma/client'
+import {
+  evaluateMarketplaceEpc,
+  isMissingMarketplaceEpcLimitColumn,
+} from '../src/lib/marketplace-epc'
 import { hasRequiredMarketplacePostbackTokens } from '../src/lib/postback-tokens'
 
 test('builds a marketplace URL with its supplied macro tokens', () => {
@@ -84,4 +89,40 @@ test('preserves legacy SubID positions when the offer ID is in s2', () => {
     sub2: 'partner-slot',
     sub3: '',
   })
+})
+
+test('calculates current EPC from revenue and unique clicks and applies the limit strictly', () => {
+  assert.deepEqual(evaluateMarketplaceEpc(0.16, 1, 0.16), {
+    publisherEpc: 0.16,
+    suppressed: false,
+  })
+  assert.deepEqual(evaluateMarketplaceEpc(0.161, 1, 0.16), {
+    publisherEpc: 0.161,
+    suppressed: true,
+  })
+  assert.deepEqual(evaluateMarketplaceEpc(0.32, 2, 0.16), {
+    publisherEpc: 0.16,
+    suppressed: false,
+  })
+  assert.deepEqual(evaluateMarketplaceEpc(10, 0, 0.16), {
+    publisherEpc: 0,
+    suppressed: false,
+  })
+})
+
+test('only treats the missing EPC setting column as a pending schema migration', () => {
+  const missingEpcColumn = new Prisma.PrismaClientKnownRequestError('Missing column', {
+    code: 'P2022',
+    clientVersion: 'test',
+    meta: { column: 'users.marketplaceEpcLimit' },
+  })
+  const missingOtherColumn = new Prisma.PrismaClientKnownRequestError('Missing column', {
+    code: 'P2022',
+    clientVersion: 'test',
+    meta: { column: 'users.email' },
+  })
+
+  assert.equal(isMissingMarketplaceEpcLimitColumn(missingEpcColumn), true)
+  assert.equal(isMissingMarketplaceEpcLimitColumn(missingOtherColumn), false)
+  assert.equal(isMissingMarketplaceEpcLimitColumn(new Error('database unavailable')), false)
 })

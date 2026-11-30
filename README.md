@@ -25,6 +25,10 @@ Crack Bounty brings publishers and advertisers together in a focused affiliate-n
 
 The product is designed to make that experience feel straightforward: a considered brand presence, a clear path to joining, and an account foundation shaped around manager-led oversight.
 
+## Marketplace conversion EPC limit
+
+Managers can set a marketplace conversion EPC limit under Account > Settings. It defaults to $0.16 and compares against each publisher's current UTC-day EPC (non-reversed conversion revenue divided by unique clicks). If EPC is above the limit, inbound marketplace callbacks are acknowledged but no conversion is saved.
+
 ## A focused foundation
 
 This repository contains the Crack Bounty homepage and account-entry experience. The signed-in destination is intentionally kept minimal as the product takes shape.

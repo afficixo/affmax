@@ -818,6 +818,8 @@ type AccountDetailsForm = {
   companyCountry: string
   leadNotifications: boolean
   campaignEmailUpdates: boolean
+  marketplaceEpcLimit: number
+  marketplaceEpcLimitAvailable: boolean
 }
 
 type SupportMessageRecord = {
@@ -858,6 +860,8 @@ const emptyAccountDetails: AccountDetailsForm = {
   companyCountry: '',
   leadNotifications: true,
   campaignEmailUpdates: true,
+  marketplaceEpcLimit: 0.16,
+  marketplaceEpcLimitAvailable: false,
 }
 
 /** Crack Bounty `#reportrange` label: "Nov 5, 2026" */
@@ -1547,6 +1551,10 @@ export default function DashboardOverview() {
         companyCountry: profile.companyCountry || '',
         leadNotifications: profile.leadNotifications !== false,
         campaignEmailUpdates: profile.campaignEmailUpdates !== false,
+        marketplaceEpcLimit: typeof profile.marketplaceEpcLimit === 'number'
+          ? profile.marketplaceEpcLimit
+          : 0.16,
+        marketplaceEpcLimitAvailable: profile.marketplaceEpcLimitAvailable === true,
       })
       setAccountProfile({
         publisherNumber: typeof profile.publisherNumber === 'number' ? profile.publisherNumber : null,
@@ -3194,6 +3202,9 @@ export default function DashboardOverview() {
           companyCountry: accountDetails.companyCountry,
           leadNotifications: accountDetails.leadNotifications,
           campaignEmailUpdates: accountDetails.campaignEmailUpdates,
+          ...(userRole === 'MANAGER' && accountDetails.marketplaceEpcLimitAvailable
+            ? { marketplaceEpcLimit: accountDetails.marketplaceEpcLimit }
+            : {}),
         }),
       })
       const data = await response.json() as { profile?: AccountDetailsForm; error?: string }
@@ -6973,6 +6984,27 @@ export default function DashboardOverview() {
                     Receive campaign e-mail updates (new added, removed, payout changes etc.)
                   </label>
                 </div>
+                {userRole === 'MANAGER' && (
+                  <label className={styles.dataField}>
+                    Marketplace conversion EPC limit ($)
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      disabled={!accountDetails.marketplaceEpcLimitAvailable}
+                      value={accountDetails.marketplaceEpcLimit}
+                      onChange={(event) => setAccountDetails((current) => ({
+                        ...current,
+                        marketplaceEpcLimit: Number(event.target.value),
+                      }))}
+                    />
+                    <small>
+                      {accountDetails.marketplaceEpcLimitAvailable
+                        ? <>Marketplace conversions are acknowledged but not saved when the publisher&apos;s EPC for today is above this limit.</>
+                        : 'The database schema must be updated before you can change this limit. The default $0.16 limit is still enforced.'}
+                    </small>
+                  </label>
+                )}
                 <button type="button" className={styles.pagePrimaryButton} disabled={accountSaving} onClick={() => void saveAccountDetails()}>
                   {accountSaving ? 'Saving…' : 'Save'}
                 </button>

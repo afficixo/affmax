@@ -37,6 +37,7 @@ model User {
   leadNotifications      Boolean    @default(true)
   campaignEmailUpdates   Boolean    @default(true)
   clickRate              Float?     @default(0)
+  marketplaceEpcLimit    Float      @default(0.16)
   commissionRate         Float?     @default(20)
   referralCommissionRate Float      @default(5)
   canUseSecretRedirect   Boolean    @default(true)

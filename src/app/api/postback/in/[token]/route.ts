@@ -44,6 +44,20 @@ async function handle(request: Request, context: RouteContext) {
     if (!result.ok) {
       return new NextResponse(result.error, { status: result.status })
     }
+    if (result.suppressed) {
+      return new NextResponse('OK suppressed', {
+        status: 200,
+        headers: {
+          'content-type': 'text/plain; charset=utf-8',
+          'x-conversion-suppressed': 'epc_limit',
+          'x-publisher-id': String(result.publisherNumber),
+          'x-offer-id': result.offerId,
+          'x-payout': String(result.payout),
+          'x-publisher-epc': String(result.publisherEpc),
+          'x-publisher-epc-limit': String(result.epcLimit),
+        },
+      })
+    }
 
     // Networks often expect plain "OK" / 1 on success.
     const headers: Record<string, string> = {

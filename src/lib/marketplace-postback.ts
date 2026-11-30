@@ -5,6 +5,10 @@ import {
   DEFAULT_MARKETPLACE_POSTBACK_TOKENS,
   type MarketplacePostbackTokens,
 } from '@/lib/postback-tokens'
+import {
+  evaluateMarketplaceEpc,
+  getMarketplaceEpcLimit,
+} from '@/lib/marketplace-epc'
 import { decodeTrackingId } from '@/lib/tracking'
 
 type StoredMarketplacePostbackTokens = {
@@ -171,6 +175,7 @@ export function mapPublisherSubIds(input: {
 export type IngestPostbackResult =
   | {
       ok: true
+      suppressed?: false
       leadId: string
       duplicate?: boolean
       publisherNumber: number
@@ -183,7 +188,20 @@ export type IngestPostbackResult =
         url?: string
       }
     }
+  | {
+      ok: true
+      suppressed: true
+      publisherNumber: number
+      offerId: string
+      payout: number
+      publisherEpc: number
+      epcLimit: number
+    }
   | { ok: false; status: number; error: string }
+
+function startOfUtcDay(date = new Date()): Date {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()))
+}
 
 /**
  * Marketplace → our app.
@@ -301,42 +319,111 @@ export async function ingestMarketplacePostback(
     }
   }
 
+  const epcSetting = await getMarketplaceEpcLimit(config.userId)
+  if (!epcSetting.available) {
+    console.error('Marketplace EPC limit migration is pending; enforcing the default $0.16 threshold.')
+  }
+  const epcLimit = epcSetting.limit
+  const todayStart = startOfUtcDay()
+
   try {
-    const lead = await prisma.conversionLead.create({
-      data: {
-        userId: publisher.id,
-        postbackId: config.id,
-        offerId: offer.id,
-        campaignId: offer.id,
-        campaignName: offer.name,
-        payout,
-        country: countryCode || null,
-        ipAddress: null,
-        status: 'Approved',
-        sub1: s1,
-        sub2: offer.id,
-        sub3: publisherSubIds.sub1 || null,
-        sub4: publisherSubIds.sub2 || null,
-        publisherSub3: publisherSubIds.sub3 || null,
-        occurredAt,
-        externalKey,
-      },
-      select: {
-        id: true,
-        offerId: true,
-        campaignId: true,
-        campaignName: true,
-        payout: true,
-        country: true,
-        ipAddress: true,
-        status: true,
-        sub3: true,
-        sub4: true,
-        publisherSub3: true,
-        occurredAt: true,
-        createdAt: true,
-      },
+    const ingestion = await prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "users" WHERE "id" = ${publisher.id} FOR UPDATE
+      `
+      const existingAfterLock = await transaction.conversionLead.findUnique({
+        where: { externalKey },
+        select: { id: true },
+      })
+      if (existingAfterLock) {
+        return { kind: 'duplicate' as const, leadId: existingAfterLock.id }
+      }
+
+      const [todayRevenue, todayClicks] = await Promise.all([
+        transaction.conversionLead.aggregate({
+          where: {
+            userId: publisher.id,
+            createdAt: { gte: todayStart },
+            OR: [{ status: { not: 'Reversed' } }, { status: null }],
+          },
+          _sum: { payout: true },
+        }),
+        transaction.offerClick.count({
+          where: {
+            publisherNumber,
+            isUnique: true,
+            createdAt: { gte: todayStart },
+          },
+        }),
+      ])
+      const epcDecision = evaluateMarketplaceEpc(
+        Number(todayRevenue._sum.payout ?? 0),
+        todayClicks,
+        epcLimit,
+      )
+      if (epcDecision.suppressed) {
+        return { kind: 'suppressed' as const, publisherEpc: epcDecision.publisherEpc }
+      }
+
+      const lead = await transaction.conversionLead.create({
+        data: {
+          userId: publisher.id,
+          postbackId: config.id,
+          offerId: offer.id,
+          campaignId: offer.id,
+          campaignName: offer.name,
+          payout,
+          country: countryCode || null,
+          ipAddress: null,
+          status: 'Approved',
+          sub1: s1,
+          sub2: offer.id,
+          sub3: publisherSubIds.sub1 || null,
+          sub4: publisherSubIds.sub2 || null,
+          publisherSub3: publisherSubIds.sub3 || null,
+          occurredAt,
+          externalKey,
+        },
+        select: {
+          id: true,
+          offerId: true,
+          campaignId: true,
+          campaignName: true,
+          payout: true,
+          country: true,
+          ipAddress: true,
+          status: true,
+          sub3: true,
+          sub4: true,
+          publisherSub3: true,
+          occurredAt: true,
+          createdAt: true,
+        },
+      })
+      return { kind: 'created' as const, lead }
     })
+    if (ingestion.kind === 'duplicate') {
+      return {
+        ok: true,
+        duplicate: true,
+        leadId: ingestion.leadId,
+        publisherNumber,
+        offerId: offer.id,
+        payout,
+      }
+    }
+    if (ingestion.kind === 'suppressed') {
+      return {
+        ok: true,
+        suppressed: true,
+        publisherNumber,
+        offerId: offer.id,
+        payout,
+        publisherEpc: ingestion.publisherEpc,
+        epcLimit,
+      }
+    }
+    const { lead } = ingestion
 
     // Crack Bounty: credit then fire publisher Global S2S with full conversion tokens.
     let publisherPostback: { fired: boolean; status?: number; skipped?: string; url?: string } | undefined

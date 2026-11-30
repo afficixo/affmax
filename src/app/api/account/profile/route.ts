@@ -4,6 +4,10 @@ import { getCorsHeaders } from '@/config/cors'
 import { getTokenFromCookie, getUserFromToken } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
 import { ensurePublisherNumber } from '@/lib/db/user'
+import {
+  DEFAULT_MARKETPLACE_EPC_LIMIT,
+  getMarketplaceEpcLimit,
+} from '@/lib/marketplace-epc'
 
 function splitFullName(fullName?: string | null) {
   const parts = (fullName || '').trim().split(/\s+/).filter(Boolean)
@@ -111,7 +115,7 @@ function serializeProfile(user: {
   role: string
   createdAt: Date
   lastLogin: Date | null
-}) {
+}, epcSetting?: { limit: number; available: boolean }) {
   const split = splitFullName(user.fullName)
   const location = expandPackedAddress({
     address: user.address || '',
@@ -139,6 +143,12 @@ function serializeProfile(user: {
     companyCountry: user.companyCountry || '',
     leadNotifications: user.leadNotifications,
     campaignEmailUpdates: user.campaignEmailUpdates,
+    ...(user.role === 'MANAGER'
+      ? {
+          marketplaceEpcLimit: epcSetting?.limit ?? DEFAULT_MARKETPLACE_EPC_LIMIT,
+          marketplaceEpcLimitAvailable: epcSetting?.available ?? false,
+        }
+      : {}),
     publisherNumber: user.publisherNumber,
     role: user.role,
     createdAt: user.createdAt,
@@ -164,7 +174,13 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Profile not found' }, { status: 404, headers: getCorsHeaders(origin) })
     }
 
-    return NextResponse.json({ profile: serializeProfile(profile) }, { headers: getCorsHeaders(origin) })
+    const epcSetting = user.role === 'MANAGER'
+      ? await getMarketplaceEpcLimit(user.id)
+      : undefined
+    return NextResponse.json(
+      { profile: serializeProfile(profile, epcSetting) },
+      { headers: getCorsHeaders(origin) },
+    )
   } catch (error) {
     console.error('Load account profile failed:', error)
     return NextResponse.json({ error: 'Unable to load profile' }, { status: 503, headers: getCorsHeaders(origin) })
@@ -185,11 +201,39 @@ export async function PATCH(request: Request) {
     const hasIdentityField = ['firstName', 'lastName', 'email'].some((field) => (
       Object.prototype.hasOwnProperty.call(body, field)
     ))
+    const hasMarketplaceEpcLimit = Object.prototype.hasOwnProperty.call(body, 'marketplaceEpcLimit')
     const identityData: Prisma.UserUpdateInput = {}
     if (hasIdentityField && user.role !== 'MANAGER') {
       return NextResponse.json(
         { error: 'Only managers can update name and e-mail details' },
         { status: 403, headers: getCorsHeaders(origin) },
+      )
+    }
+    if (hasMarketplaceEpcLimit && user.role !== 'MANAGER') {
+      return NextResponse.json(
+        { error: 'Only managers can update the marketplace EPC limit' },
+        { status: 403, headers: getCorsHeaders(origin) },
+      )
+    }
+    if (
+      hasMarketplaceEpcLimit
+      && (typeof body.marketplaceEpcLimit !== 'number'
+        || !Number.isFinite(body.marketplaceEpcLimit)
+        || body.marketplaceEpcLimit < 0)
+    ) {
+      return NextResponse.json(
+        { error: 'Marketplace EPC limit must be a non-negative number' },
+        { status: 400, headers: getCorsHeaders(origin) },
+      )
+    }
+
+    const epcSetting = user.role === 'MANAGER'
+      ? await getMarketplaceEpcLimit(user.id)
+      : undefined
+    if (hasMarketplaceEpcLimit && !epcSetting?.available) {
+      return NextResponse.json(
+        { error: 'Marketplace EPC limit is unavailable until the database schema is updated.' },
+        { status: 503, headers: getCorsHeaders(origin) },
       )
     }
 
@@ -280,11 +324,18 @@ export async function PATCH(request: Request) {
         companyCountry,
         ...(leadNotifications === undefined ? {} : { leadNotifications }),
         ...(campaignEmailUpdates === undefined ? {} : { campaignEmailUpdates }),
+        ...(hasMarketplaceEpcLimit ? { marketplaceEpcLimit: body.marketplaceEpcLimit } : {}),
       },
       select: profileSelect,
     })
 
-    return NextResponse.json({ profile: serializeProfile(profile) }, { headers: getCorsHeaders(origin) })
+    const nextEpcSetting = epcSetting && hasMarketplaceEpcLimit
+      ? { limit: body.marketplaceEpcLimit as number, available: true }
+      : epcSetting
+    return NextResponse.json(
+      { profile: serializeProfile(profile, nextEpcSetting) },
+      { headers: getCorsHeaders(origin) },
+    )
   } catch (error) {
     console.error('Update account profile failed:', error)
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
