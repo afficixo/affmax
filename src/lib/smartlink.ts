@@ -7,6 +7,11 @@ const MAX_SMARTLINK_SUBID_VALUE = 0xFFFFF
 export const SMARTLINK_OFFERS_CONFIG_ID = 'smartlink-active-offers'
 export const SMARTLINK_OFFERS_CONFIG_KIND = 'smartlink-offers'
 export const PUBLISHER_SMARTLINK_KIND = 'publisher-smartlink'
+export const PUBLISHER_SMARTLINK_OFFERS_CONFIG_KIND = 'publisher-smartlink-offers'
+
+export function publisherSmartlinkOffersConfigId(ownerId: string) {
+  return `publisher-smartlink-offers:${ownerId}`
+}
 
 export function publisherSmartlinkTrackingCode(id: string) {
   return id.slice(0, 8).toLowerCase()
@@ -33,6 +38,35 @@ export type SmartlinkRoutableOffer = SmartlinkAvailableOffer & {
   id: string
 }
 
+export function availableSmartlinkOfferIds(
+  offers: Array<{
+    id: string
+    status: string
+    placement: string
+    offerLink: string | null
+  }>,
+  approvedOfferIds: string[],
+): string[] {
+  const approved = new Set(approvedOfferIds)
+  return offers
+    .filter((offer) => {
+      if (
+        offer.status !== 'ACTIVE'
+        || offer.placement !== 'STANDARD'
+        || !offer.offerLink
+        || offer.offerLink.length > 2048
+      ) return false
+      try {
+        const url = new URL(offer.offerLink)
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
+      } catch {
+        return false
+      }
+      return approved.has(offer.id)
+    })
+    .map((offer) => offer.id)
+}
+
 export function normalizeSmartlinkOfferIds(value: unknown): string[] | null {
   if (!Array.isArray(value) || value.length > MAX_SMARTLINK_OFFERS) return null
 
@@ -48,6 +82,20 @@ export function normalizeSmartlinkOfferIds(value: unknown): string[] | null {
     }
   }
   return offerIds
+}
+
+export function resolveSmartlinkOfferIds(
+  hasConfiguration: boolean,
+  configuredOfferIds: unknown,
+  availableOfferIds: string[],
+): string[] | null {
+  const normalizedIds = hasConfiguration
+    ? normalizeSmartlinkOfferIds(configuredOfferIds)
+    : []
+  if (!normalizedIds) return null
+
+  const availableIds = new Set(availableOfferIds)
+  return normalizedIds.filter((id) => availableIds.has(id))
 }
 
 export function smartlinkOffersForCountry<T extends SmartlinkAvailableOffer>(

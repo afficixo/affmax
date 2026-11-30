@@ -10,7 +10,7 @@ type RouteContext = {
 
 const MAX_SMARTLINK_NAME_LENGTH = 80
 
-async function requirePublisher(request: Request) {
+async function requireSmartlinkOwner(request: Request) {
   const origin = request.headers.get('origin') || null
   const token = getTokenFromCookie(request.headers.get('cookie') || '')
   if (!token) {
@@ -18,14 +18,18 @@ async function requirePublisher(request: Request) {
   }
 
   const user = await getUserFromToken(token)
-  if (!user || user.role !== 'PUBLISHER' || user.status !== 'ACTIVE') {
-    return { error: NextResponse.json({ error: 'Active publisher access is required' }, { status: 403, headers: getCorsHeaders(origin) }) }
+  if (
+    !user
+    || user.status !== 'ACTIVE'
+    || (user.role !== 'PUBLISHER' && user.role !== 'MANAGER')
+  ) {
+    return { error: NextResponse.json({ error: 'Active manager or publisher access is required' }, { status: 403, headers: getCorsHeaders(origin) }) }
   }
   return { user, origin }
 }
 
 export async function PATCH(request: Request, context: RouteContext) {
-  const auth = await requirePublisher(request)
+  const auth = await requireSmartlinkOwner(request)
   if ('error' in auth) return auth.error
 
   const { id: routeId } = await context.params
@@ -78,7 +82,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       headers: getCorsHeaders(auth.origin),
     })
   } catch (error) {
-    console.error('Update publisher Smartlink failed:', error)
+    console.error('Update Smartlink failed:', error)
     return NextResponse.json({ error: 'Unable to update your Smartlink' }, {
       status: 503,
       headers: getCorsHeaders(auth.origin),
@@ -87,7 +91,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 }
 
 export async function DELETE(request: Request, context: RouteContext) {
-  const auth = await requirePublisher(request)
+  const auth = await requireSmartlinkOwner(request)
   if ('error' in auth) return auth.error
 
   const { id: routeId } = await context.params
@@ -119,7 +123,7 @@ export async function DELETE(request: Request, context: RouteContext) {
       headers: getCorsHeaders(auth.origin),
     })
   } catch (error) {
-    console.error('Delete publisher Smartlink failed:', error)
+    console.error('Delete Smartlink failed:', error)
     return NextResponse.json({ error: 'Unable to remove your Smartlink' }, {
       status: 503,
       headers: getCorsHeaders(auth.origin),

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  availableSmartlinkOfferIds,
   formatSmartlinkSubId,
   isPublisherSmartlinkSubId,
   normalizeSmartlinkOfferIds,
+  resolveSmartlinkOfferIds,
   selectSmartlinkOfferForVisitor,
   smartlinkOffersForCountry,
 } from '../src/lib/smartlink'
@@ -108,4 +110,38 @@ test('rejects invalid Smartlink offer ID lists', () => {
   assert.equal(normalizeSmartlinkOfferIds(['x'.repeat(129)]), null)
   assert.equal(normalizeSmartlinkOfferIds([1]), null)
   assert.equal(normalizeSmartlinkOfferIds(Array.from({ length: 1001 }, (_, index) => String(index))), null)
+})
+
+test('does not select Smartlink offers until the owner selects them', () => {
+  const availableOfferIds = ['101', '102']
+
+  assert.deepEqual(resolveSmartlinkOfferIds(false, undefined, availableOfferIds), [])
+  assert.deepEqual(resolveSmartlinkOfferIds(true, [], availableOfferIds), [])
+  assert.deepEqual(resolveSmartlinkOfferIds(true, ['101', 'inactive'], availableOfferIds), ['101'])
+})
+
+test('limits Smartlink choices to active standard offers with valid destinations', () => {
+  const offers = [
+    { id: 'approved', status: 'ACTIVE', placement: 'STANDARD', offerLink: 'https://offers.example/approved' },
+    { id: 'approved-not-manager-selected', status: 'ACTIVE', placement: 'STANDARD', offerLink: 'https://offers.example/not-selected' },
+    { id: 'not-approved', status: 'ACTIVE', placement: 'STANDARD', offerLink: 'https://offers.example/not-approved' },
+    { id: 'paused', status: 'PAUSED', placement: 'STANDARD', offerLink: 'https://offers.example/paused' },
+    { id: 'incentive', status: 'ACTIVE', placement: 'INCENTIVE', offerLink: 'https://offers.example/incentive' },
+    { id: 'invalid-link', status: 'ACTIVE', placement: 'STANDARD', offerLink: 'javascript:alert(1)' },
+  ]
+
+  assert.deepEqual(
+    availableSmartlinkOfferIds(
+      offers,
+      ['approved', 'approved-not-manager-selected'],
+    ),
+    ['approved', 'approved-not-manager-selected'],
+  )
+})
+
+test('manager selections are limited to currently available active Smartlink offers', () => {
+  assert.deepEqual(
+    resolveSmartlinkOfferIds(true, ['active', 'paused', 'missing'], ['active']),
+    ['active'],
+  )
 })

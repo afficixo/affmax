@@ -1,12 +1,11 @@
 import { NextResponse } from 'next/server'
 import { getCorsHeaders } from '@/config/cors'
 import { getTokenFromCookie, getUserFromToken } from '@/lib/auth'
-import { prisma } from '@/lib/db/prisma'
 import {
-  normalizeSmartlinkOfferIds,
-  SMARTLINK_OFFERS_CONFIG_ID,
-  SMARTLINK_OFFERS_CONFIG_KIND,
-} from '@/lib/smartlink'
+  getManagerSmartlinkOfferSettings,
+  saveManagerSmartlinkOfferSettings,
+} from '@/lib/manager-smartlink-offers'
+import { normalizeSmartlinkOfferIds } from '@/lib/smartlink'
 
 async function requireManager(request: Request) {
   const origin = request.headers.get('origin') || null
@@ -27,16 +26,8 @@ export async function GET(request: Request) {
   if ('error' in auth) return auth.error
 
   try {
-    const config = await prisma.incentiveTool.findUnique({
-      where: { id: SMARTLINK_OFFERS_CONFIG_ID },
-      select: { kind: true, selectedOfferIds: true },
-    })
-    if (config && config.kind !== SMARTLINK_OFFERS_CONFIG_KIND) {
-      return NextResponse.json({ error: 'Smartlink offer settings are unavailable' }, { status: 409, headers: getCorsHeaders(auth.origin) })
-    }
-
     return NextResponse.json(
-      { offerIds: config?.selectedOfferIds ?? [] },
+      { offerIds: (await getManagerSmartlinkOfferSettings()).offerIds },
       { headers: { ...getCorsHeaders(auth.origin), 'Cache-Control': 'no-store' } },
     )
   } catch (error) {
@@ -73,31 +64,19 @@ export async function PUT(request: Request) {
   }
 
   try {
-    const existing = await prisma.incentiveTool.findUnique({
-      where: { id: SMARTLINK_OFFERS_CONFIG_ID },
-      select: { kind: true },
-    })
-    if (existing && existing.kind !== SMARTLINK_OFFERS_CONFIG_KIND) {
-      return NextResponse.json({ error: 'Smartlink offer settings are unavailable' }, { status: 409, headers: getCorsHeaders(auth.origin) })
+    const settings = await saveManagerSmartlinkOfferSettings(
+      offerIds,
+      auth.user.id,
+    )
+    if (!settings) {
+      return NextResponse.json(
+        { error: 'One or more selected offers is no longer active or available for Smartlink' },
+        { status: 409, headers: getCorsHeaders(auth.origin) },
+      )
     }
 
-    await prisma.incentiveTool.upsert({
-      where: { id: SMARTLINK_OFFERS_CONFIG_ID },
-      create: {
-        id: SMARTLINK_OFFERS_CONFIG_ID,
-        kind: SMARTLINK_OFFERS_CONFIG_KIND,
-        name: 'Smartlink offer activation',
-        fields: {},
-        toggles: {},
-        selectedOfferIds: offerIds,
-        isPublished: false,
-        ownerId: auth.user.id,
-      },
-      update: { selectedOfferIds: offerIds },
-    })
-
     return NextResponse.json(
-      { offerIds },
+      { offerIds: settings.offerIds },
       { headers: { ...getCorsHeaders(auth.origin), 'Cache-Control': 'no-store' } },
     )
   } catch (error) {

@@ -11,19 +11,18 @@ import { ensurePublisherSmartlinkSubId } from '@/lib/smartlink-subid'
 import {
   PUBLISHER_SMARTLINK_KIND,
   selectSmartlinkOfferForVisitor,
-  SMARTLINK_OFFERS_CONFIG_ID,
-  SMARTLINK_OFFERS_CONFIG_KIND,
   smartlinkOffersForCountry,
   type SmartlinkRoutableOffer,
 } from '@/lib/smartlink'
 import { buildMainOfferUrl } from '@/lib/tracking'
+import { getManagerSmartlinkOfferSettings } from '@/lib/manager-smartlink-offers'
+import { getPublisherSmartlinkOfferSettings } from '@/lib/publisher-smartlink-offers'
 
 type RouteContext = {
   params: Promise<{ id: string }>
 }
 
 const LEGACY_SMARTLINK_KIND = 'smartlink'
-const legacyOfferIds = new Set<string>(LEGACY_CRACK_BOUNTY_DEMO_OFFER_IDS)
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -93,7 +92,7 @@ export async function GET(request: Request, context: RouteContext) {
         fields: true,
         ownerId: true,
         publisherSubId: true,
-        owner: { select: { publisherNumber: true } },
+        owner: { select: { publisherNumber: true, role: true } },
       },
       take: 2,
     })
@@ -157,26 +156,16 @@ export async function GET(request: Request, context: RouteContext) {
       return NextResponse.json({ error: 'Smartlink SubID is not configured' }, { status: 503 })
     }
 
-    const config = await prisma.incentiveTool.findUnique({
-      where: { id: SMARTLINK_OFFERS_CONFIG_ID },
-      select: { kind: true, selectedOfferIds: true },
-    })
-    if (config && config.kind !== SMARTLINK_OFFERS_CONFIG_KIND) {
-      return NextResponse.json({ error: 'Smartlink offers are unavailable' }, { status: 503 })
+    const offerSettings = group.owner.role === 'MANAGER'
+      ? await getManagerSmartlinkOfferSettings()
+      : group.owner.role === 'PUBLISHER'
+        ? await getPublisherSmartlinkOfferSettings(group.ownerId)
+        : null
+    if (!offerSettings) {
+      return NextResponse.json({ error: 'Smartlink owner is unavailable' }, { status: 410 })
     }
-
-    const selectedIds = (config?.selectedOfferIds ?? []).filter((offerId) => !legacyOfferIds.has(offerId))
-    const offerRows = selectedIds.length
-      ? await prisma.campaignOffer.findMany({
-          where: {
-            id: { in: selectedIds },
-            status: 'ACTIVE',
-            offerLink: { not: null },
-          },
-          select: { id: true, country: true, countries: true, offerLink: true },
-          take: 1000,
-        })
-      : []
+    const selectedIds = new Set(offerSettings.offerIds)
+    const offerRows = offerSettings.availableOffers.filter((offer) => selectedIds.has(offer.id))
     const routableOffers: SmartlinkRoutableOffer[] = offerRows.flatMap((offer) => {
       const url = normalizeHttpUrl(offer.offerLink)
       return url

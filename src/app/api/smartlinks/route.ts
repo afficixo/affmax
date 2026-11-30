@@ -3,36 +3,26 @@ import { Prisma } from '@prisma/client'
 import { NextResponse } from 'next/server'
 import { getCorsHeaders } from '@/config/cors'
 import { getTokenFromCookie, getUserFromToken } from '@/lib/auth'
-import {
-  LEGACY_CRACK_BOUNTY_DEMO_OFFER_IDS,
-} from '@/lib/campaign-offers'
 import { prisma } from '@/lib/db/prisma'
 import {
+  normalizeSmartlinkOfferIds,
   publisherSmartlinkTrackingCode,
   PUBLISHER_SMARTLINK_KIND,
-  SMARTLINK_OFFERS_CONFIG_ID,
-  SMARTLINK_OFFERS_CONFIG_KIND,
 } from '@/lib/smartlink'
+import { getManagerSmartlinkOfferSettings } from '@/lib/manager-smartlink-offers'
 import {
   ensurePublisherSmartlinkSubId,
   generatePublisherSmartlinkSubId,
 } from '@/lib/smartlink-subid'
+import {
+  getPublisherSmartlinkOfferSettings,
+  savePublisherSmartlinkOfferSettings,
+} from '@/lib/publisher-smartlink-offers'
 
 const MAX_SMARTLINK_NAME_LENGTH = 80
 const MAX_SUBID_CREATION_ATTEMPTS = 8
-const legacyOfferIds = new Set<string>(LEGACY_CRACK_BOUNTY_DEMO_OFFER_IDS)
 
-function isHttpUrl(value: string | null) {
-  if (!value) return false
-  try {
-    const url = new URL(value)
-    return url.protocol === 'http:' || url.protocol === 'https:'
-  } catch {
-    return false
-  }
-}
-
-async function requirePublisher(request: Request) {
+async function requireSmartlinkUser(request: Request) {
   const origin = request.headers.get('origin') || null
   const token = getTokenFromCookie(request.headers.get('cookie') || '')
   if (!token) {
@@ -40,8 +30,12 @@ async function requirePublisher(request: Request) {
   }
 
   const user = await getUserFromToken(token)
-  if (!user || user.role !== 'PUBLISHER' || user.status !== 'ACTIVE') {
-    return { error: NextResponse.json({ error: 'Active publisher access is required' }, { status: 403, headers: getCorsHeaders(origin) }) }
+  if (
+    !user
+    || user.status !== 'ACTIVE'
+    || (user.role !== 'PUBLISHER' && user.role !== 'MANAGER')
+  ) {
+    return { error: NextResponse.json({ error: 'Active manager or publisher access is required' }, { status: 403, headers: getCorsHeaders(origin) }) }
   }
   return { user, origin }
 }
@@ -84,10 +78,13 @@ async function createPublisherSmartlink(name: string, ownerId: string) {
 }
 
 export async function GET(request: Request) {
-  const auth = await requirePublisher(request)
+  const auth = await requireSmartlinkUser(request)
   if ('error' in auth) return auth.error
 
   try {
+    const offerSettings = auth.user.role === 'MANAGER'
+      ? await getManagerSmartlinkOfferSettings()
+      : await getPublisherSmartlinkOfferSettings(auth.user.id)
     const links = await prisma.incentiveTool.findMany({
       where: {
         ownerId: auth.user.id,
@@ -101,11 +98,15 @@ export async function GET(request: Request) {
       const publisherSubId = await ensurePublisherSmartlinkSubId(link.id, link.publisherSubId)
       return publisherSubId ? { ...link, publisherSubId } : null
     }))
-    return NextResponse.json({ links: linksWithSubIds.filter((link) => link !== null) }, {
+    return NextResponse.json({
+      links: linksWithSubIds.filter((link) => link !== null),
+      availableOfferIds: offerSettings.availableOfferIds,
+      offerIds: offerSettings.offerIds,
+    }, {
       headers: { ...getCorsHeaders(auth.origin), 'Cache-Control': 'no-store' },
     })
   } catch (error) {
-    console.error('List publisher Smartlinks failed:', error)
+    console.error('List Smartlinks failed:', error)
     return NextResponse.json(
       { error: 'Unable to load your Smartlinks' },
       { status: 503, headers: getCorsHeaders(auth.origin) },
@@ -114,7 +115,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = await requirePublisher(request)
+  const auth = await requireSmartlinkUser(request)
   if ('error' in auth) return auth.error
 
   let body: unknown
@@ -138,31 +139,26 @@ export async function POST(request: Request) {
   }
 
   try {
-    const config = await prisma.incentiveTool.findUnique({
-      where: { id: SMARTLINK_OFFERS_CONFIG_ID },
-      select: { kind: true, selectedOfferIds: true },
-    })
-    if (config && config.kind !== SMARTLINK_OFFERS_CONFIG_KIND) {
+    const offerSettings = auth.user.role === 'MANAGER'
+      ? await getManagerSmartlinkOfferSettings()
+      : await getPublisherSmartlinkOfferSettings(auth.user.id)
+    if (!offerSettings.availableOfferIds.length) {
       return NextResponse.json(
-        { error: 'Smartlink offers are not configured correctly' },
+        {
+          error: auth.user.role === 'MANAGER'
+            ? 'No active standard offers are currently available for Smartlink.'
+            : 'No active Smartlink offers approved for your account are currently available.',
+        },
         { status: 409, headers: getCorsHeaders(auth.origin) },
       )
     }
-
-    const selectedOfferIds = config?.selectedOfferIds ?? []
-    const offers = selectedOfferIds.length
-      ? await prisma.campaignOffer.findMany({
-          where: {
-            id: { in: selectedOfferIds.filter((id) => !legacyOfferIds.has(id)) },
-            status: 'ACTIVE',
-            offerLink: { not: null },
-          },
-          select: { offerLink: true },
-        })
-      : []
-    if (!offers.some((offer) => isHttpUrl(offer.offerLink))) {
+    if (!offerSettings.offerIds.length) {
       return NextResponse.json(
-        { error: 'No active Smartlink offers are available yet. Ask your manager to activate offers first.' },
+        {
+          error: auth.user.role === 'MANAGER'
+            ? 'Activate at least one standard offer for Smartlink before creating one.'
+            : 'Select at least one approved offer for your Smartlinks before creating one.',
+        },
         { status: 409, headers: getCorsHeaders(auth.origin) },
       )
     }
@@ -173,9 +169,63 @@ export async function POST(request: Request) {
       headers: { ...getCorsHeaders(auth.origin), 'Cache-Control': 'no-store' },
     })
   } catch (error) {
-    console.error('Create publisher Smartlink failed:', error)
+    console.error('Create Smartlink failed:', error)
     return NextResponse.json(
       { error: 'Unable to create your Smartlink' },
+      { status: 503, headers: getCorsHeaders(auth.origin) },
+    )
+  }
+}
+
+export async function PUT(request: Request) {
+  const auth = await requireSmartlinkUser(request)
+  if ('error' in auth) return auth.error
+  if (auth.user.role !== 'PUBLISHER') {
+    return NextResponse.json(
+      { error: 'Managers must update Smartlink offers through the manager offer settings' },
+      { status: 403, headers: getCorsHeaders(auth.origin) },
+    )
+  }
+
+  let body: unknown
+  try {
+    body = await request.json()
+  } catch {
+    return NextResponse.json(
+      { error: 'A valid offer selection is required' },
+      { status: 400, headers: getCorsHeaders(auth.origin) },
+    )
+  }
+
+  const rawOfferIds = body && typeof body === 'object' && 'offerIds' in body
+    ? body.offerIds
+    : undefined
+  const offerIds = normalizeSmartlinkOfferIds(rawOfferIds)
+  if (!offerIds) {
+    return NextResponse.json(
+      { error: 'The selected offer list is invalid' },
+      { status: 400, headers: getCorsHeaders(auth.origin) },
+    )
+  }
+
+  try {
+    const settings = await savePublisherSmartlinkOfferSettings(auth.user.id, offerIds)
+    if (!settings) {
+      return NextResponse.json(
+        { error: 'One or more selected offers is no longer available or approved for your account' },
+        { status: 409, headers: getCorsHeaders(auth.origin) },
+      )
+    }
+    return NextResponse.json({
+      availableOfferIds: settings.availableOfferIds,
+      offerIds: settings.offerIds,
+    }, {
+      headers: { ...getCorsHeaders(auth.origin), 'Cache-Control': 'no-store' },
+    })
+  } catch (error) {
+    console.error('Save publisher Smartlink offer selection failed:', error)
+    return NextResponse.json(
+      { error: 'Unable to save your Smartlink offer selection' },
       { status: 503, headers: getCorsHeaders(auth.origin) },
     )
   }

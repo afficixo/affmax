@@ -1392,6 +1392,27 @@ export default function DashboardOverview() {
   const [publisherSmartlinkToRemove, setPublisherSmartlinkToRemove] = useState<PublisherSmartlinkRecord | null>(null)
   const [publisherSmartlinkCreating, setPublisherSmartlinkCreating] = useState(false)
   const [publisherSmartlinkError, setPublisherSmartlinkError] = useState('')
+  const [publisherSmartlinkAvailableOfferIds, setPublisherSmartlinkAvailableOfferIds] = useState<string[]>([])
+  const [publisherSmartlinkOfferIds, setPublisherSmartlinkOfferIds] = useState<string[]>([])
+  const [savedPublisherSmartlinkOfferIds, setSavedPublisherSmartlinkOfferIds] = useState<string[]>([])
+  const [publisherSmartlinkOffersSaving, setPublisherSmartlinkOffersSaving] = useState(false)
+  const [publisherSmartlinkOfferSearch, setPublisherSmartlinkOfferSearch] = useState('')
+  const [publisherSmartlinkOfferPage, setPublisherSmartlinkOfferPage] = useState(1)
+  const [showPublisherSmartlinkFilters, setShowPublisherSmartlinkFilters] = useState(false)
+  const [publisherSmartlinkFilters, setPublisherSmartlinkFilters] = useState({
+    country: 'All',
+    device: 'All',
+    category: 'All',
+    type: 'All',
+  })
+  const [appliedPublisherSmartlinkFilters, setAppliedPublisherSmartlinkFilters] = useState({
+    country: 'All',
+    device: 'All',
+    category: 'All',
+    type: 'All',
+  })
+  const [publisherSmartlinkView, setPublisherSmartlinkView] = useState<'links' | 'offers'>('links')
+  const publisherSmartlinkSelectAllRef = useRef<HTMLInputElement>(null)
   const [copiedPublisherSmartlinkId, setCopiedPublisherSmartlinkId] = useState<string | null>(null)
   const [copiedPublisherSmartlinkReportId, setCopiedPublisherSmartlinkReportId] = useState<string | null>(null)
   const [openPublisherSmartlinkActionsId, setOpenPublisherSmartlinkActionsId] = useState<string | null>(null)
@@ -1882,23 +1903,46 @@ export default function DashboardOverview() {
   }, [userRole, pathname])
 
   useEffect(() => {
-    if (userRole !== 'PUBLISHER' || pathname !== '/smartlink') return
+    if ((userRole !== 'PUBLISHER' && userRole !== 'MANAGER') || pathname !== '/smartlink') return
     let active = true
     setPublisherSmartlinksLoading(true)
     setPublisherSmartlinkError('')
+    setPublisherSmartlinkAvailableOfferIds([])
+    setPublisherSmartlinkOfferIds([])
+    setSavedPublisherSmartlinkOfferIds([])
 
     fetch('/api/smartlinks', { credentials: 'include', cache: 'no-store' })
       .then(async (response) => {
-        const payload = await response.json() as { links?: PublisherSmartlinkRecord[]; error?: string }
-        if (!response.ok || !Array.isArray(payload.links)) {
+        const payload = await response.json() as {
+          links?: PublisherSmartlinkRecord[]
+          availableOfferIds?: unknown
+          offerIds?: unknown
+          error?: string
+        }
+        if (
+          !response.ok
+          || !Array.isArray(payload.links)
+          || !Array.isArray(payload.availableOfferIds)
+          || !Array.isArray(payload.offerIds)
+        ) {
           throw new Error(payload.error || 'Unable to load your Smartlinks')
         }
-        if (active) setPublisherSmartlinks(payload.links)
+        if (active) {
+          const availableIds = payload.availableOfferIds.filter((id): id is string => typeof id === 'string')
+          const selectedIds = payload.offerIds.filter((id): id is string => typeof id === 'string')
+          setPublisherSmartlinks(payload.links)
+          setPublisherSmartlinkAvailableOfferIds(availableIds)
+          setPublisherSmartlinkOfferIds(selectedIds)
+          setSavedPublisherSmartlinkOfferIds(selectedIds)
+        }
       })
       .catch((loadError: unknown) => {
-        console.error('Unable to load publisher Smartlinks:', loadError)
+        console.error('Unable to load Smartlinks:', loadError)
         if (active) {
           setPublisherSmartlinks([])
+          setPublisherSmartlinkAvailableOfferIds([])
+          setPublisherSmartlinkOfferIds([])
+          setSavedPublisherSmartlinkOfferIds([])
           setPublisherSmartlinkError(loadError instanceof Error ? loadError.message : 'Unable to load your Smartlinks')
         }
       })
@@ -2652,6 +2696,20 @@ export default function DashboardOverview() {
     setAppliedCampaignFilters(emptyFilters)
     setCampaignSearch('')
     setCampaignPage(1)
+  }
+
+  const applyPublisherSmartlinkFilters = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setAppliedPublisherSmartlinkFilters(publisherSmartlinkFilters)
+    setPublisherSmartlinkOfferPage(1)
+  }
+
+  const resetPublisherSmartlinkFilters = () => {
+    const emptyFilters = { country: 'All', device: 'All', category: 'All', type: 'All' }
+    setPublisherSmartlinkFilters(emptyFilters)
+    setAppliedPublisherSmartlinkFilters(emptyFilters)
+    setPublisherSmartlinkOfferSearch('')
+    setPublisherSmartlinkOfferPage(1)
   }
 
   const updateOfferDraft = (field: keyof OfferDraft, value: string) => {
@@ -3560,7 +3618,15 @@ export default function DashboardOverview() {
   const createPublisherSmartlink = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const name = publisherSmartlinkName.trim()
-    if (userRole !== 'PUBLISHER' || !name || publisherSmartlinkCreating) return
+    const selectionIsDirty = publisherSmartlinkOfferIds.length !== savedPublisherSmartlinkOfferIds.length
+      || publisherSmartlinkOfferIds.some((id) => !savedPublisherSmartlinkOfferIds.includes(id))
+    if (
+      (userRole !== 'PUBLISHER' && userRole !== 'MANAGER')
+      || !name
+      || !publisherSmartlinkOfferIds.length
+      || selectionIsDirty
+      || publisherSmartlinkCreating
+    ) return
 
     setPublisherSmartlinkCreating(true)
     setPublisherSmartlinkError('')
@@ -3578,10 +3644,59 @@ export default function DashboardOverview() {
       setPublisherSmartlinks((current) => [payload.link!, ...current])
       setPublisherSmartlinkName('')
     } catch (createError) {
-      console.error('Unable to create publisher Smartlink:', createError)
+      console.error('Unable to create Smartlink:', createError)
       setPublisherSmartlinkError(createError instanceof Error ? createError.message : 'Unable to create your Smartlink')
     } finally {
       setPublisherSmartlinkCreating(false)
+    }
+  }
+  const savePublisherSmartlinkOffers = async () => {
+    if (
+      (userRole !== 'PUBLISHER' && userRole !== 'MANAGER')
+      || publisherSmartlinkOffersSaving
+    ) return
+
+    setPublisherSmartlinkOffersSaving(true)
+    setPublisherSmartlinkError('')
+    try {
+      const isManager = userRole === 'MANAGER'
+      const response = await fetch(isManager ? '/api/smartlink-offers' : '/api/smartlinks', {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ offerIds: [...new Set(publisherSmartlinkOfferIds)] }),
+      })
+      const payload = await response.json() as {
+        availableOfferIds?: unknown
+        offerIds?: unknown
+        error?: string
+      }
+      const availableOfferIds = payload.availableOfferIds
+      if (
+        !response.ok
+        || !Array.isArray(payload.offerIds)
+        || (!isManager && !Array.isArray(availableOfferIds))
+      ) {
+        throw new Error(payload.error || 'Unable to save your Smartlink offers')
+      }
+
+      let availableIds = publisherSmartlinkAvailableOfferIds
+      if (!isManager) {
+        if (!Array.isArray(availableOfferIds)) {
+          throw new Error('Unable to load your available Smartlink offers')
+        }
+        availableIds = availableOfferIds.filter((id): id is string => typeof id === 'string')
+      }
+      const savedIds = payload.offerIds.filter((id): id is string => typeof id === 'string')
+      setPublisherSmartlinkAvailableOfferIds(availableIds)
+      setPublisherSmartlinkOfferIds(savedIds)
+      setSavedPublisherSmartlinkOfferIds(savedIds)
+      if (isManager) setSmartlinkOfferIds(savedIds)
+    } catch (saveError) {
+      console.error('Unable to save Smartlink offers:', saveError)
+      setPublisherSmartlinkError(saveError instanceof Error ? saveError.message : 'Unable to save your Smartlink offers')
+    } finally {
+      setPublisherSmartlinkOffersSaving(false)
     }
   }
   const publisherSmartlinkUrl = (id: string) => {
@@ -3618,7 +3733,12 @@ export default function DashboardOverview() {
   const savePublisherSmartlinkName = async (event: FormEvent<HTMLFormElement>, link: PublisherSmartlinkRecord) => {
     event.preventDefault()
     const name = publisherSmartlinkEditName.trim()
-    if (userRole !== 'PUBLISHER' || savingPublisherSmartlinkId || !name || name.length > 80) return
+    if (
+      (userRole !== 'PUBLISHER' && userRole !== 'MANAGER')
+      || savingPublisherSmartlinkId
+      || !name
+      || name.length > 80
+    ) return
     if (name === link.name) {
       setEditingPublisherSmartlinkId(null)
       return
@@ -3643,14 +3763,17 @@ export default function DashboardOverview() {
         : item))
       setEditingPublisherSmartlinkId(null)
     } catch (saveError) {
-      console.error('Unable to update publisher Smartlink:', saveError)
+      console.error('Unable to update Smartlink:', saveError)
       setPublisherSmartlinkError(saveError instanceof Error ? saveError.message : 'Unable to update your Smartlink')
     } finally {
       setSavingPublisherSmartlinkId(null)
     }
   }
   const removePublisherSmartlink = async (link: PublisherSmartlinkRecord) => {
-    if (userRole !== 'PUBLISHER' || deletingPublisherSmartlinkRef.current) return false
+    if (
+      (userRole !== 'PUBLISHER' && userRole !== 'MANAGER')
+      || deletingPublisherSmartlinkRef.current
+    ) return false
 
     deletingPublisherSmartlinkRef.current = true
     setDeletingPublisherSmartlinkId(link.id)
@@ -3666,7 +3789,7 @@ export default function DashboardOverview() {
       if (editingPublisherSmartlinkId === link.id) setEditingPublisherSmartlinkId(null)
       return true
     } catch (removeError) {
-      console.error('Unable to remove publisher Smartlink:', removeError)
+      console.error('Unable to remove Smartlink:', removeError)
       setPublisherSmartlinkError(removeError instanceof Error ? removeError.message : 'Unable to remove your Smartlink')
       return false
     } finally {
@@ -3753,6 +3876,58 @@ export default function DashboardOverview() {
   const campaignPageSize = pathname === '/campaigns/new' ? 100 : 50
   const campaignPageCount = Math.max(1, Math.ceil(filteredCampaigns.length / campaignPageSize))
   const visibleCampaigns = filteredCampaigns.slice((campaignPage - 1) * campaignPageSize, campaignPage * campaignPageSize)
+  const publisherSmartlinkAvailableOfferIdSet = new Set(publisherSmartlinkAvailableOfferIds)
+  const savedPublisherSmartlinkOfferIdSet = new Set(savedPublisherSmartlinkOfferIds)
+  const publisherSmartlinkOffersAreDirty = publisherSmartlinkOfferIds.length !== savedPublisherSmartlinkOfferIds.length
+    || publisherSmartlinkOfferIds.some((id) => !savedPublisherSmartlinkOfferIdSet.has(id))
+  const filteredPublisherSmartlinkOffers = campaignOffers
+    .filter((campaign) => publisherSmartlinkAvailableOfferIdSet.has(campaign.id))
+    .filter((campaign) => {
+      const searchTerm = publisherSmartlinkOfferSearch.trim().toLowerCase()
+      const filters = appliedPublisherSmartlinkFilters
+      const geos = getCampaignGeos(campaign)
+      const offerTypes = campaign.offerTypes?.length ? campaign.offerTypes : ['CPL', 'SOI']
+      const matchesType = filters.type === 'All'
+        || (filters.type === 'Other'
+          ? !offerTypes.some((type) => type === 'SOI' || type === 'DOI')
+          : offerTypes.includes(filters.type))
+      const matchesSearch = !searchTerm
+        || `${campaign.id} ${campaign.name} ${campaign.category ?? ''} ${geos.join(' ')} ${getCampaignDevices(campaign).join(' ')} ${offerTypes.join(' ')}`
+          .toLowerCase()
+          .includes(searchTerm)
+      return matchesSearch
+        && (filters.country === 'All' || geos.some((geo) => geo.toUpperCase() === filters.country))
+        && (filters.device === 'All' || getCampaignDevices(campaign).includes(filters.device))
+        && (filters.category === 'All' || (campaign.category ?? 'E-mail Submit') === filters.category)
+        && matchesType
+    })
+    .sort((first, second) => {
+      if (campaignSort.key === 'featured') {
+        return (campaignCatalogOrder.get(first.id) ?? 0) - (campaignCatalogOrder.get(second.id) ?? 0)
+      }
+      const order = campaignSort.key === 'id'
+        ? Number(first.id) - Number(second.id)
+        : campaignSort.key === 'payout'
+          ? first.payout - second.payout
+          : first.name.localeCompare(second.name)
+      return campaignSort.direction === 'asc' ? order : -order
+    })
+  const publisherSmartlinkOfferPageSize = 50
+  const publisherSmartlinkOfferPageCount = Math.max(
+    1,
+    Math.ceil(filteredPublisherSmartlinkOffers.length / publisherSmartlinkOfferPageSize),
+  )
+  const visiblePublisherSmartlinkOffers = filteredPublisherSmartlinkOffers.slice(
+    (publisherSmartlinkOfferPage - 1) * publisherSmartlinkOfferPageSize,
+    publisherSmartlinkOfferPage * publisherSmartlinkOfferPageSize,
+  )
+  const selectedPublisherSmartlinkOfferIdSet = new Set(publisherSmartlinkOfferIds)
+  const selectedVisiblePublisherSmartlinkOfferCount = visiblePublisherSmartlinkOffers.filter((campaign) => (
+    selectedPublisherSmartlinkOfferIdSet.has(campaign.id)
+  )).length
+  const allVisiblePublisherSmartlinkOffersSelected = visiblePublisherSmartlinkOffers.length > 0
+    && selectedVisiblePublisherSmartlinkOfferCount === visiblePublisherSmartlinkOffers.length
+  const someVisiblePublisherSmartlinkOffersSelected = selectedVisiblePublisherSmartlinkOfferCount > 0
   const selectedCampaignOfferIdSet = new Set(selectedCampaignOfferIds)
   const selectedVisibleCampaignCount = visibleCampaigns.filter((campaign) => selectedCampaignOfferIdSet.has(campaign.id)).length
   const allVisibleCampaignsSelected = visibleCampaigns.length > 0
@@ -3780,6 +3955,14 @@ export default function DashboardOverview() {
       selectAllSmartlinkOffersRef.current.indeterminate = someVisibleSmartlinkOffersActive && !allVisibleSmartlinkOffersActive
     }
   }, [allVisibleSmartlinkOffersActive, someVisibleSmartlinkOffersActive])
+
+  useEffect(() => {
+    if (publisherSmartlinkSelectAllRef.current) {
+      publisherSmartlinkSelectAllRef.current.indeterminate = (
+        someVisiblePublisherSmartlinkOffersSelected && !allVisiblePublisherSmartlinkOffersSelected
+      )
+    }
+  }, [allVisiblePublisherSmartlinkOffersSelected, someVisiblePublisherSmartlinkOffersSelected])
 
   const toggleCampaignOfferSelection = (id: string) => {
     setSelectedCampaignOfferIds((current) => (
@@ -5322,11 +5505,318 @@ export default function DashboardOverview() {
               </section>
             </>
           )
-        ) : isSmartlinkPage && userRole === 'PUBLISHER' ? (
+        ) : isSmartlinkPage && (userRole === 'PUBLISHER' || userRole === 'MANAGER') ? (
           <section className={`${styles.panel} ${styles.dataPage} ${styles.smartlinkPage} ${styles.publisherSmartlinkPage}`}>
-            <div className={`${styles.publisherSmartlinkHeader} ${styles.browseCampaignsHeading}`}>
-              <h2><Link2 size={16} aria-hidden="true" />YOUR SMARTLINKS</h2>
+            <div className={styles.browseCampaignsHeading}>
+              <h2>
+                <Link2 size={16} aria-hidden="true" />
+                {publisherSmartlinkView === 'links' ? 'YOUR SMARTLINKS' : 'CHOOSE SMARTLINK OFFERS'}
+              </h2>
             </div>
+            <div className={styles.publisherSmartlinkTabs} role="group" aria-label="Smartlink views">
+              <button
+                id="publisher-smartlink-links-toggle"
+                type="button"
+                aria-pressed={publisherSmartlinkView === 'links'}
+                onClick={() => setPublisherSmartlinkView('links')}
+              >
+                My Smartlinks
+              </button>
+              <button
+                id="publisher-smartlink-offers-toggle"
+                type="button"
+                aria-pressed={publisherSmartlinkView === 'offers'}
+                onClick={() => setPublisherSmartlinkView('offers')}
+              >
+                Choose Offers
+              </button>
+            </div>
+            {publisherSmartlinkError && <p className={styles.publisherSmartlinkError} role="alert">{publisherSmartlinkError}</p>}
+            {publisherSmartlinkView === 'offers' ? (
+            <section
+              id="publisher-smartlink-offers-panel"
+              className={styles.publisherSmartlinkOffers}
+              aria-labelledby="publisher-smartlink-offers-title"
+              role="tabpanel"
+              tabIndex={0}
+            >
+              <section className={styles.browseFilters}>
+                <div className={styles.browseFiltersHeading}>
+                  <h2>FILTERS</h2>
+                  <button
+                    type="button"
+                    aria-expanded={showPublisherSmartlinkFilters}
+                    onClick={() => setShowPublisherSmartlinkFilters((show) => !show)}
+                  >
+                    <ChevronDown size={14} className={showPublisherSmartlinkFilters ? styles.filterChevronOpen : ''} />
+                    {showPublisherSmartlinkFilters ? 'Hide filters' : 'Show filters'}
+                  </button>
+                </div>
+                {showPublisherSmartlinkFilters && (
+                  <form className={styles.browseFilterForm} onSubmit={applyPublisherSmartlinkFilters}>
+                    <div className={styles.browseFilterField}>
+                      <label htmlFor="publisher-smartlink-country-filter">Country</label>
+                      <CampaignFilterSelect
+                        id="publisher-smartlink-country-filter"
+                        label="Country"
+                        value={publisherSmartlinkFilters.country}
+                        options={campaignFilterOptions.country}
+                        onChange={(country) => setPublisherSmartlinkFilters((filters) => ({ ...filters, country }))}
+                      />
+                    </div>
+                    <div className={styles.browseFilterField}>
+                      <label htmlFor="publisher-smartlink-device-filter">Device</label>
+                      <CampaignFilterSelect
+                        id="publisher-smartlink-device-filter"
+                        label="Device"
+                        value={publisherSmartlinkFilters.device}
+                        options={campaignFilterOptions.device}
+                        onChange={(device) => setPublisherSmartlinkFilters((filters) => ({ ...filters, device }))}
+                      />
+                    </div>
+                    <div className={styles.browseFilterField}>
+                      <label htmlFor="publisher-smartlink-category-filter">Category</label>
+                      <CampaignFilterSelect
+                        id="publisher-smartlink-category-filter"
+                        label="Category"
+                        value={publisherSmartlinkFilters.category}
+                        options={campaignFilterOptions.category}
+                        onChange={(category) => setPublisherSmartlinkFilters((filters) => ({ ...filters, category }))}
+                      />
+                    </div>
+                    <div className={styles.browseFilterField}>
+                      <label htmlFor="publisher-smartlink-type-filter">Type</label>
+                      <CampaignFilterSelect
+                        id="publisher-smartlink-type-filter"
+                        label="Type"
+                        value={publisherSmartlinkFilters.type}
+                        options={campaignFilterOptions.type}
+                        onChange={(type) => setPublisherSmartlinkFilters((filters) => ({ ...filters, type }))}
+                      />
+                    </div>
+                    <button type="submit" className={styles.filterApply}>Filter</button>
+                    <button type="button" className={styles.filterReset} onClick={resetPublisherSmartlinkFilters}>Reset</button>
+                  </form>
+                )}
+              </section>
+              <div className={styles.publisherSmartlinkOfferHeader}>
+                <div>
+                  <h3 id="publisher-smartlink-offers-title">
+                    {userRole === 'MANAGER' ? 'Choose active offers for your Smartlinks' : 'Choose offers for your Smartlinks'}
+                  </h3>
+                  <p>
+                    {userRole === 'MANAGER'
+                      ? 'These manager-enabled standard offers will be shared across your Smartlinks.'
+                      : 'These approved offers will be shared across all of your Smartlinks.'}
+                  </p>
+                </div>
+                <label className={`${styles.campaignTableSearch} ${styles.publisherSmartlinkOfferSearch}`}>
+                  <Search size={14} aria-hidden="true" />
+                  <input
+                    type="search"
+                    placeholder="Search offer ID or name"
+                    aria-label="Search Smartlink offers by ID or name"
+                    value={publisherSmartlinkOfferSearch}
+                    onChange={(event) => {
+                      setPublisherSmartlinkOfferSearch(event.target.value)
+                      setPublisherSmartlinkOfferPage(1)
+                    }}
+                  />
+                </label>
+              </div>
+              <div className={styles.campaignBulkActions}>
+                <span>
+                  {publisherSmartlinkOfferIds.length} selected of {publisherSmartlinkAvailableOfferIds.length} available
+                </span>
+                <button
+                  type="button"
+                  disabled={
+                    !publisherSmartlinkOffersAreDirty
+                    || publisherSmartlinkOffersSaving
+                  }
+                  onClick={() => void savePublisherSmartlinkOffers()}
+                >
+                  {publisherSmartlinkOffersSaving ? 'Saving…' : 'Save offer selection'}
+                </button>
+              </div>
+              <div className={styles.campaignTableWrap}>
+                <table className={`${styles.campaignTable} ${styles.campaignTableSmartlink}`}>
+                  <thead>
+                    <tr>
+                      <th className={styles.campaignSelectHeader}>
+                        <div className={styles.smartlinkActivationHeader}>
+                          <span>Smartlink</span>
+                          <input
+                            ref={publisherSmartlinkSelectAllRef}
+                            type="checkbox"
+                            checked={allVisiblePublisherSmartlinkOffersSelected}
+                            aria-checked={
+                              someVisiblePublisherSmartlinkOffersSelected && !allVisiblePublisherSmartlinkOffersSelected
+                                ? 'mixed'
+                                : allVisiblePublisherSmartlinkOffersSelected
+                            }
+                            aria-label={userRole === 'MANAGER'
+                              ? 'Select all visible active offers for your Smartlinks'
+                              : 'Select all visible approved offers for your Smartlinks'}
+                            title={userRole === 'MANAGER'
+                              ? 'Select all visible active offers for your Smartlinks'
+                              : 'Select all visible approved offers for your Smartlinks'}
+                            disabled={!visiblePublisherSmartlinkOffers.length || publisherSmartlinkOffersSaving}
+                            onChange={() => {
+                              const visibleIds = new Set(visiblePublisherSmartlinkOffers.map((campaign) => campaign.id))
+                              setPublisherSmartlinkOfferIds((current) => {
+                                const next = new Set(current)
+                                if (allVisiblePublisherSmartlinkOffersSelected) {
+                                  visibleIds.forEach((id) => next.delete(id))
+                                } else {
+                                  visibleIds.forEach((id) => next.add(id))
+                                }
+                                return [...next]
+                              })
+                            }}
+                          />
+                        </div>
+                      </th>
+                      <th aria-sort={campaignSort.key === 'id' ? (campaignSort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                        <button type="button" onClick={() => sortCampaignsBy('id')}>ID</button>
+                      </th>
+                      <th>View</th>
+                      <th aria-sort={campaignSort.key === 'name' ? (campaignSort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                        <button type="button" onClick={() => sortCampaignsBy('name')}>Name</button>
+                      </th>
+                      <th aria-sort={campaignSort.key === 'payout' ? (campaignSort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                        <button type="button" onClick={() => sortCampaignsBy('payout')}>Payout</button>
+                      </th>
+                      <th>Category</th><th>Geo</th><th>Device</th><th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {publisherSmartlinksLoading ? (
+                    <tr><td className={styles.campaignNoResults} colSpan={9}>
+                      {userRole === 'MANAGER' ? 'Loading active offers…' : 'Loading approved offers…'}
+                    </td></tr>
+                    ) : visiblePublisherSmartlinkOffers.length ? visiblePublisherSmartlinkOffers.map((campaign) => {
+                      const selected = selectedPublisherSmartlinkOfferIdSet.has(campaign.id)
+                      const campaignTypes = campaign.offerTypes?.length ? campaign.offerTypes : ['CPL', 'SOI']
+                      return (
+                        <tr key={campaign.id}>
+                          <td className={styles.campaignSelectCell}>
+                            <input
+                              type="checkbox"
+                              checked={selected}
+                              disabled={publisherSmartlinkOffersSaving}
+                              aria-label={`Select offer ${campaign.id} - ${campaign.name} for your Smartlinks`}
+                              onChange={() => setPublisherSmartlinkOfferIds((current) => (
+                                current.includes(campaign.id)
+                                  ? current.filter((id) => id !== campaign.id)
+                                  : [...current, campaign.id]
+                              ))}
+                            />
+                          </td>
+                          <td>{campaign.id}</td>
+                          <td>
+                            <Image
+                              className={styles.campaignThumb}
+                              src={toCampaignImageSource(campaign.id, campaign.imageSource ?? `/affmine/campaigns/${campaign.id}.png`)}
+                              alt=""
+                              width={64}
+                              height={50}
+                              unoptimized={Boolean(campaign.imageSource)}
+                            />
+                          </td>
+                          <td>
+                            <div className={styles.campaignNameCell}>
+                              <Link href={`/campaigns/${campaign.id}`} className={styles.campaignName}>{campaign.name}</Link>
+                              {campaign.isHot && <span className={`${styles.campaignHot} ${styles.campaignRowHot}`}>HOT</span>}
+                            </div>
+                          </td>
+                          <td>
+                            <strong className={styles.campaignPayout}>${campaign.payout.toFixed(2)}</strong>
+                            <span className={styles.campaignTags}>
+                              {campaignTypes.map((type) => <span key={type}>{type}</span>)}
+                            </span>
+                          </td>
+                          <td>{campaign.category ?? 'E-mail Submit'}</td>
+                          <td>
+                            <span className={styles.campaignGeoFlags}>
+                              {getCampaignGeos(campaign).map((geo) => {
+                                const Flag = CountryFlags[geo.toUpperCase() as keyof typeof CountryFlags]
+                                const label = campaignCountryLabels[geo] ?? geo
+                                return Flag
+                                  ? <Flag key={geo} className={styles.campaignFlag} aria-label={label} title={label} />
+                                  : <span key={geo}>{geo}</span>
+                              })}
+                            </span>
+                          </td>
+                          <td><CampaignDeviceIcons devices={getCampaignDevices(campaign)} /></td>
+                          <td>
+                            <div className={styles.offerRowActions}>
+                              <a
+                                className={`${styles.offerAction} ${styles.offerActionView}`}
+                                href={`/campaigns/${campaign.id}`}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                <i className="fa fa-check" aria-hidden="true" />View
+                              </a>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    }) : (
+                      <tr>
+                        <td className={styles.campaignNoResults} colSpan={9}>
+                          {publisherSmartlinkAvailableOfferIds.length
+                            ? 'No offers match your filters or search.'
+                            : userRole === 'MANAGER'
+                              ? 'No active standard offers are currently available for Smartlink.'
+                              : 'No active offers approved for your account are currently available.'}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <div className={styles.campaignTableFooter}>
+                <span>
+                  Showing {filteredPublisherSmartlinkOffers.length
+                    ? (publisherSmartlinkOfferPage - 1) * publisherSmartlinkOfferPageSize + 1
+                    : 0} to {Math.min(
+                      publisherSmartlinkOfferPage * publisherSmartlinkOfferPageSize,
+                      filteredPublisherSmartlinkOffers.length,
+                    )} of {filteredPublisherSmartlinkOffers.length} offers
+                </span>
+                <div className={styles.campaignPagination}>
+                  <button
+                    type="button"
+                    disabled={publisherSmartlinkOfferPage <= 1}
+                    onClick={() => setPublisherSmartlinkOfferPage((page) => Math.max(1, page - 1))}
+                  >
+                    Previous
+                  </button>
+                  <span>{publisherSmartlinkOfferPage} / {publisherSmartlinkOfferPageCount}</span>
+                  <button
+                    type="button"
+                    disabled={publisherSmartlinkOfferPage >= publisherSmartlinkOfferPageCount}
+                    onClick={() => setPublisherSmartlinkOfferPage((page) => Math.min(publisherSmartlinkOfferPageCount, page + 1))}
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            </section>
+            ) : (
+            <div
+              id="publisher-smartlink-links-panel"
+              aria-labelledby="publisher-smartlink-links-toggle"
+              role="tabpanel"
+              tabIndex={0}
+            >
+              {publisherSmartlinkOffersAreDirty && (
+                <p className={styles.publisherSmartlinkSelectionNotice}>
+                  Save your offer selection before creating a Smartlink.
+                </p>
+              )}
             <form className={styles.publisherSmartlinkForm} onSubmit={(event) => void createPublisherSmartlink(event)}>
               <label htmlFor="publisher-smartlink-name">Smartlink name</label>
               <div className={styles.publisherSmartlinkFormRow}>
@@ -5342,14 +5832,20 @@ export default function DashboardOverview() {
                 <button
                   type="submit"
                   className={`${styles.pagePrimaryButton} ${styles.addOfferButton}`}
-                  disabled={publisherSmartlinkCreating || !publisherSmartlinkName.trim()}
+                  disabled={
+                    publisherSmartlinksLoading
+                    || publisherSmartlinkCreating
+                    || publisherSmartlinkOffersSaving
+                    || !publisherSmartlinkName.trim()
+                    || !publisherSmartlinkOfferIds.length
+                    || publisherSmartlinkOffersAreDirty
+                  }
                 >
                   <Plus size={14} aria-hidden="true" />
                   {publisherSmartlinkCreating ? 'Creating…' : 'Create Smartlink'}
                 </button>
               </div>
             </form>
-            {publisherSmartlinkError && <p className={styles.publisherSmartlinkError} role="alert">{publisherSmartlinkError}</p>}
             <div className={styles.publisherSmartlinkList}>
               {publisherSmartlinksLoading ? (
                 <div className={styles.paymentLoading} role="status" aria-label="Loading your Smartlinks" aria-live="polite" aria-busy="true">
@@ -5474,6 +5970,8 @@ export default function DashboardOverview() {
                 <p className={styles.publisherSmartlinkEmpty}>No Smartlinks yet. Create one to get started.</p>
               )}
             </div>
+            </div>
+            )}
           </section>
         ) : isCampaignCatalog ? (
           isSmartlinkPage && userRole === null ? (
