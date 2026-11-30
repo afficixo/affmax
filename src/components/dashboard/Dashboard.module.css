@@ -6661,10 +6661,32 @@ input.reportRangeInput {
   padding: 15px 12px;
 }
 
+.publisherSmartlinkOfferTitle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .publisherSmartlinkOfferHeader h3 {
   margin: 0;
   color: #41494e;
   font-size: 14px;
+}
+
+.publisherSmartlinkActiveCount {
+  display: inline-flex;
+  min-height: 22px;
+  align-items: center;
+  border: 1px solid #cfe3d2;
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: #edf6ef;
+  color: #347744;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .publisherSmartlinkOfferHeader p {
@@ -6676,6 +6698,55 @@ input.reportRangeInput {
 .publisherSmartlinkOfferSearch {
   width: 240px;
   flex: 0 0 auto;
+}
+
+.smartlinkOfferSelectButton {
+  appearance: none;
+  display: inline-flex;
+  min-width: 86px;
+  min-height: 30px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid #c6dbc9;
+  border-radius: 5px;
+  padding: 0 10px;
+  background: #fff;
+  color: #43864d;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.smartlinkOfferSelectButton:hover {
+  border-color: #43864d;
+  background: #f3f8f3;
+}
+
+.smartlinkOfferSelectButton:focus-visible {
+  outline: 2px solid #4b9255;
+  outline-offset: 2px;
+}
+
+.smartlinkOfferSelectButton svg {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+  stroke-width: 2.4;
+}
+
+.smartlinkOfferSelectedButton {
+  border-color: #b7d5bc;
+  background: #eaf4ec;
+  color: #347744;
+}
+
+.smartlinkOfferSelectedButton:hover {
+  border-color: #9fc6a6;
+  background: #dff0e2;
 }
 
 .publisherSmartlinkSelectionNotice {
@@ -7640,6 +7711,24 @@ input.reportRangeInput {
   border-radius: 3px;
   padding: 0 8px;
   color: #9aa1a5;
+}
+
+.publisherSmartlinkListToolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+
+.campaignTableSearch.publisherSmartlinkListSearch {
+  width: 250px;
+  height: 38px;
+  border-color: #dfe7e0;
+  border-radius: 7px;
+}
+
+.campaignTableSearch.publisherSmartlinkListSearch svg {
+  display: block;
+  flex: 0 0 auto;
 }
 
 .campaignTableSearch svg {
@@ -11624,6 +11713,10 @@ a.offerAction {
     width: 100%;
     height: 40px;
     border-radius: 8px;
+  }
+
+  .campaignTableSearch.publisherSmartlinkListSearch {
+    width: 100%;
   }
 
   .campaignTableSearch svg {

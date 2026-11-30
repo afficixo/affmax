@@ -1388,6 +1388,7 @@ export default function DashboardOverview() {
   const [smartlinkOffersError, setSmartlinkOffersError] = useState('')
   const [publisherSmartlinks, setPublisherSmartlinks] = useState<PublisherSmartlinkRecord[]>([])
   const [publisherSmartlinksLoading, setPublisherSmartlinksLoading] = useState(false)
+  const [publisherSmartlinkSearch, setPublisherSmartlinkSearch] = useState('')
   const [publisherSmartlinkName, setPublisherSmartlinkName] = useState('')
   const [publisherSmartlinkToRemove, setPublisherSmartlinkToRemove] = useState<PublisherSmartlinkRecord | null>(null)
   const [publisherSmartlinkCreating, setPublisherSmartlinkCreating] = useState(false)
@@ -3727,6 +3728,13 @@ export default function DashboardOverview() {
       }
     }
   }
+  const togglePublisherSmartlinkOffer = (offerId: string) => {
+    const nextOfferIds = publisherSmartlinkOfferIds.includes(offerId)
+      ? publisherSmartlinkOfferIds.filter((id) => id !== offerId)
+      : [...publisherSmartlinkOfferIds, offerId]
+    setPublisherSmartlinkOfferIds(nextOfferIds)
+    void savePublisherSmartlinkOffers(nextOfferIds)
+  }
   const publisherSmartlinkUrl = (id: string) => {
     const origin = resolvePublicTrackingOrigin()
     return origin ? `${origin.replace(/\/$/, '')}/${publisherSmartlinkTrackingCode(id)}` : ''
@@ -3904,8 +3912,15 @@ export default function DashboardOverview() {
   const campaignPageSize = pathname === '/campaigns/new' ? 100 : 50
   const campaignPageCount = Math.max(1, Math.ceil(filteredCampaigns.length / campaignPageSize))
   const visibleCampaigns = filteredCampaigns.slice((campaignPage - 1) * campaignPageSize, campaignPage * campaignPageSize)
+  const publisherSmartlinkSearchTerm = publisherSmartlinkSearch.trim().toLowerCase()
+  const filteredPublisherSmartlinks = publisherSmartlinks.filter((link) => (
+    `${link.name} ${link.publisherSubId}`.toLowerCase().includes(publisherSmartlinkSearchTerm)
+  ))
   const publisherSmartlinkAvailableOfferIdSet = new Set(publisherSmartlinkAvailableOfferIds)
   const savedPublisherSmartlinkOfferIdSet = new Set(savedPublisherSmartlinkOfferIds)
+  const selectedAvailablePublisherSmartlinkOfferCount = publisherSmartlinkOfferIds.filter((id) => (
+    publisherSmartlinkAvailableOfferIdSet.has(id)
+  )).length
   const publisherSmartlinkOffersAreDirty = publisherSmartlinkOfferIds.length !== savedPublisherSmartlinkOfferIds.length
     || publisherSmartlinkOfferIds.some((id) => !savedPublisherSmartlinkOfferIdSet.has(id))
   const filteredPublisherSmartlinkOffers = campaignOffers
@@ -5643,9 +5658,15 @@ export default function DashboardOverview() {
               </section>
               <div className={styles.publisherSmartlinkOfferHeader}>
                 <div>
-                  <h3 id="publisher-smartlink-offers-title">
-                    {userRole === 'MANAGER' ? 'Choose active offers for your Smartlinks' : 'Choose offers for your Smartlinks'}
-                  </h3>
+                  <div className={styles.publisherSmartlinkOfferTitle}>
+                    <h3 id="publisher-smartlink-offers-title">
+                      {userRole === 'MANAGER' ? 'Choose active offers for your Smartlinks' : 'Choose offers for your Smartlinks'}
+                    </h3>
+                    <span className={styles.publisherSmartlinkActiveCount} aria-live="polite" aria-atomic="true">
+                      {selectedAvailablePublisherSmartlinkOfferCount}{' '}
+                      {selectedAvailablePublisherSmartlinkOfferCount === 1 ? 'offer' : 'offers'} active
+                    </span>
+                  </div>
                   <p>
                     {userRole === 'MANAGER'
                       ? 'These manager-enabled standard offers will be shared across your Smartlinks.'
@@ -5656,7 +5677,7 @@ export default function DashboardOverview() {
                   <Search size={14} aria-hidden="true" />
                   <input
                     type="search"
-                    placeholder="Search offer ID or name"
+                    placeholder="Search"
                     aria-label="Search Smartlink offers by ID or name"
                     value={publisherSmartlinkOfferSearch}
                     onChange={(event) => {
@@ -5732,13 +5753,7 @@ export default function DashboardOverview() {
                               type="checkbox"
                               checked={selected}
                               aria-label={`Select offer ${campaign.id} - ${campaign.name} for your Smartlinks`}
-                              onChange={() => {
-                                const nextOfferIds = publisherSmartlinkOfferIds.includes(campaign.id)
-                                  ? publisherSmartlinkOfferIds.filter((id) => id !== campaign.id)
-                                  : [...publisherSmartlinkOfferIds, campaign.id]
-                                setPublisherSmartlinkOfferIds(nextOfferIds)
-                                void savePublisherSmartlinkOffers(nextOfferIds)
-                              }}
+                              onChange={() => togglePublisherSmartlinkOffer(campaign.id)}
                             />
                           </td>
                           <td>{campaign.id}</td>
@@ -5779,14 +5794,19 @@ export default function DashboardOverview() {
                           <td><CampaignDeviceIcons devices={getCampaignDevices(campaign)} /></td>
                           <td>
                             <div className={styles.offerRowActions}>
-                              <a
-                                className={`${styles.offerAction} ${styles.offerActionView}`}
-                                href={`/campaigns/${campaign.id}`}
-                                target="_blank"
-                                rel="noreferrer"
+                              <button
+                                type="button"
+                                className={`${styles.smartlinkOfferSelectButton} ${selected ? styles.smartlinkOfferSelectedButton : ''}`}
+                                aria-pressed={selected}
+                                aria-label={`${selected ? 'Deselect' : 'Select'} ${campaign.name} for your Smartlinks`}
+                                title={selected ? 'Remove from Smartlinks' : 'Add to Smartlinks'}
+                                onClick={() => togglePublisherSmartlinkOffer(campaign.id)}
                               >
-                                <i className="fa fa-check" aria-hidden="true" />View
-                              </a>
+                                {selected
+                                  ? <Check size={12} aria-hidden="true" />
+                                  : <Plus size={12} aria-hidden="true" />}
+                                {selected ? 'Selected' : 'Select'}
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -5876,12 +5896,26 @@ export default function DashboardOverview() {
                 </button>
               </div>
             </form>
+            {!publisherSmartlinksLoading && publisherSmartlinks.length > 0 && (
+              <div className={styles.publisherSmartlinkListToolbar}>
+                <label className={`${styles.campaignTableSearch} ${styles.publisherSmartlinkListSearch}`}>
+                  <Search size={14} aria-hidden="true" />
+                  <input
+                    type="search"
+                    placeholder="Search"
+                    aria-label="Search Smartlinks by name or Sub ID"
+                    value={publisherSmartlinkSearch}
+                    onChange={(event) => setPublisherSmartlinkSearch(event.target.value)}
+                  />
+                </label>
+              </div>
+            )}
             <div className={styles.publisherSmartlinkList}>
               {publisherSmartlinksLoading ? (
                 <div className={styles.paymentLoading} role="status" aria-label="Loading your Smartlinks" aria-live="polite" aria-busy="true">
                   <span className={styles.paymentLoadingSpinner} aria-hidden="true" />
                 </div>
-              ) : publisherSmartlinks.length ? publisherSmartlinks.map((link) => (
+              ) : filteredPublisherSmartlinks.length ? filteredPublisherSmartlinks.map((link) => (
                 <article className={styles.publisherSmartlinkItem} key={link.id}>
                   <div className={styles.publisherSmartlinkDetails}>
                     {editingPublisherSmartlinkId === link.id ? (
@@ -5996,7 +6030,9 @@ export default function DashboardOverview() {
                     </div>
                   </div>
                 </article>
-              )) : (
+              )) : publisherSmartlinks.length ? (
+                <p className={styles.publisherSmartlinkEmpty} role="status">No Smartlinks match your search.</p>
+              ) : (
                 <p className={styles.publisherSmartlinkEmpty}>No Smartlinks yet. Create one to get started.</p>
               )}
             </div>
