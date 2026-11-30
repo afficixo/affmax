@@ -284,6 +284,12 @@ const campaignFilterOptions: Record<'country' | 'device' | 'category' | 'type', 
   ],
 }
 
+const publisherSmartlinkSelectionFilterOptions: CampaignFilterOption[] = [
+  { value: 'All', label: 'All' },
+  { value: 'Selected', label: 'Selected' },
+  { value: 'Not selected', label: 'Not selected' },
+]
+
 function CampaignFilterSelect({
   id,
   label,
@@ -1408,12 +1414,14 @@ export default function DashboardOverview() {
     device: 'All',
     category: 'All',
     type: 'All',
+    selection: 'All',
   })
   const [appliedPublisherSmartlinkFilters, setAppliedPublisherSmartlinkFilters] = useState({
     country: 'All',
     device: 'All',
     category: 'All',
     type: 'All',
+    selection: 'All',
   })
   const [publisherSmartlinkView, setPublisherSmartlinkView] = useState<'links' | 'offers'>('links')
   const publisherSmartlinkSelectAllRef = useRef<HTMLInputElement>(null)
@@ -2710,7 +2718,7 @@ export default function DashboardOverview() {
   }
 
   const resetPublisherSmartlinkFilters = () => {
-    const emptyFilters = { country: 'All', device: 'All', category: 'All', type: 'All' }
+    const emptyFilters = { country: 'All', device: 'All', category: 'All', type: 'All', selection: 'All' }
     setPublisherSmartlinkFilters(emptyFilters)
     setAppliedPublisherSmartlinkFilters(emptyFilters)
     setPublisherSmartlinkOfferSearch('')
@@ -3917,6 +3925,7 @@ export default function DashboardOverview() {
     `${link.name} ${link.publisherSubId}`.toLowerCase().includes(publisherSmartlinkSearchTerm)
   ))
   const publisherSmartlinkAvailableOfferIdSet = new Set(publisherSmartlinkAvailableOfferIds)
+  const selectedPublisherSmartlinkOfferIdSet = new Set(publisherSmartlinkOfferIds)
   const savedPublisherSmartlinkOfferIdSet = new Set(savedPublisherSmartlinkOfferIds)
   const selectedAvailablePublisherSmartlinkOfferCount = publisherSmartlinkOfferIds.filter((id) => (
     publisherSmartlinkAvailableOfferIdSet.has(id)
@@ -3934,6 +3943,10 @@ export default function DashboardOverview() {
         || (filters.type === 'Other'
           ? !offerTypes.some((type) => type === 'SOI' || type === 'DOI')
           : offerTypes.includes(filters.type))
+      const isSelected = selectedPublisherSmartlinkOfferIdSet.has(campaign.id)
+      const matchesSelection = filters.selection === 'All'
+        || (filters.selection === 'Selected' && isSelected)
+        || (filters.selection === 'Not selected' && !isSelected)
       const matchesSearch = !searchTerm
         || `${campaign.id} ${campaign.name} ${campaign.category ?? ''} ${geos.join(' ')} ${getCampaignDevices(campaign).join(' ')} ${offerTypes.join(' ')}`
           .toLowerCase()
@@ -3942,6 +3955,7 @@ export default function DashboardOverview() {
         && (filters.country === 'All' || geos.some((geo) => geo.toUpperCase() === filters.country))
         && (filters.device === 'All' || getCampaignDevices(campaign).includes(filters.device))
         && (filters.category === 'All' || (campaign.category ?? 'E-mail Submit') === filters.category)
+        && matchesSelection
         && matchesType
     })
     .sort((first, second) => {
@@ -3964,7 +3978,6 @@ export default function DashboardOverview() {
     (publisherSmartlinkOfferPage - 1) * publisherSmartlinkOfferPageSize,
     publisherSmartlinkOfferPage * publisherSmartlinkOfferPageSize,
   )
-  const selectedPublisherSmartlinkOfferIdSet = new Set(publisherSmartlinkOfferIds)
   const selectedVisiblePublisherSmartlinkOfferCount = visiblePublisherSmartlinkOffers.filter((campaign) => (
     selectedPublisherSmartlinkOfferIdSet.has(campaign.id)
   )).length
@@ -5649,6 +5662,16 @@ export default function DashboardOverview() {
                         value={publisherSmartlinkFilters.type}
                         options={campaignFilterOptions.type}
                         onChange={(type) => setPublisherSmartlinkFilters((filters) => ({ ...filters, type }))}
+                      />
+                    </div>
+                    <div className={styles.browseFilterField}>
+                      <label htmlFor="publisher-smartlink-selection-filter">Selection</label>
+                      <CampaignFilterSelect
+                        id="publisher-smartlink-selection-filter"
+                        label="Selection"
+                        value={publisherSmartlinkFilters.selection}
+                        options={publisherSmartlinkSelectionFilterOptions}
+                        onChange={(selection) => setPublisherSmartlinkFilters((filters) => ({ ...filters, selection }))}
                       />
                     </div>
                     <button type="submit" className={styles.filterApply}>Filter</button>
