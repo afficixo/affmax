@@ -39,6 +39,7 @@ model User {
   clickRate              Float?     @default(0)
   marketplaceEpcLimit    Float      @default(0.16)
   marketplaceEpcLimitsByGeo Json     @default("{}")
+  marketplaceEpcGeoLimitsEnabled Boolean @default(true)
   commissionRate         Float?     @default(20)
   referralCommissionRate Float      @default(5)
   canUseSecretRedirect   Boolean    @default(true)

@@ -23,6 +23,23 @@ export function offerReportGeoCountryCode(
     || normalizeCountryCode(offer.countries?.[0])
 }
 
+export function activeOfferReportGeoCountryCodes(
+  offers: ReadonlyArray<Pick<IncentiveWidgetOffer, 'country' | 'countries'> & {
+    status?: string
+    placement?: string
+    incentiveActive?: boolean
+  }>,
+): string[] {
+  return [...new Set(offers
+    .filter((offer) => (
+      offer.status !== 'PAUSED'
+      && (offer.placement !== 'INCENTIVE' || offer.incentiveActive !== false)
+    ))
+    .map(offerReportGeoCountryCode)
+    .filter((geo): geo is string => geo !== null))]
+    .sort()
+}
+
 export function visitorCountryCodeFromHeaders(headers: Headers): string | null {
   return normalizeCountryCode(headers.get('x-vercel-ip-country'))
     || normalizeCountryCode(headers.get('cf-ipcountry'))

@@ -10,11 +10,11 @@ async function hasMarketplaceEpcSettingsColumns(): Promise<boolean> {
     return marketplaceEpcSettingsColumnsAvailable
   }
   const rows = await prisma.$queryRaw<Array<{ available: boolean }>>`
-    SELECT COUNT(*) = 1 AS "available"
+    SELECT COUNT(*) = 2 AS "available"
     FROM information_schema.columns
     WHERE table_schema = current_schema()
       AND table_name = 'users'
-      AND column_name = 'marketplaceEpcLimitsByGeo'
+      AND column_name IN ('marketplaceEpcLimitsByGeo', 'marketplaceEpcGeoLimitsEnabled')
   `
   const result = rows[0]
   if (!result) throw new Error('Unable to verify marketplace EPC setting schema.')
@@ -44,9 +44,11 @@ export function normalizeMarketplaceEpcLimitsByGeo(value: unknown): MarketplaceE
 }
 
 export function getMarketplaceEpcLimitForGeo(
+  enabled: boolean,
   limitsByGeo: MarketplaceEpcLimitsByGeo,
   geo: string,
 ): number | undefined {
+  if (!enabled) return undefined
   const normalizedGeo = geo.trim().toUpperCase()
   return Object.prototype.hasOwnProperty.call(limitsByGeo, normalizedGeo)
     ? limitsByGeo[normalizedGeo]
@@ -69,31 +71,33 @@ export function isMissingMarketplaceEpcGeoLimitsColumn(error: unknown): boolean 
   const column = error.meta?.column
   if (typeof column !== 'string') return false
   const field = column.replaceAll('"', '').split('.').pop()
-  return field === 'marketplaceEpcLimitsByGeo'
+  return field === 'marketplaceEpcLimitsByGeo' || field === 'marketplaceEpcGeoLimitsEnabled'
 }
 
 export async function getMarketplaceEpcSettings(managerId: string): Promise<{
+  enabled: boolean
   limitsByGeo: MarketplaceEpcLimitsByGeo
   available: boolean
 }> {
   if (!await hasMarketplaceEpcSettingsColumns()) {
-    return { limitsByGeo: {}, available: false }
+    return { enabled: false, limitsByGeo: {}, available: false }
   }
   try {
     const manager = await prisma.user.findUnique({
       where: { id: managerId },
-      select: { marketplaceEpcLimitsByGeo: true },
+      select: { marketplaceEpcLimitsByGeo: true, marketplaceEpcGeoLimitsEnabled: true },
     })
     if (!manager) throw new Error('Marketplace EPC settings manager was not found.')
     const limitsByGeo = normalizeMarketplaceEpcLimitsByGeo(manager.marketplaceEpcLimitsByGeo)
     if (!limitsByGeo) throw new Error('Stored marketplace EPC GEO limits are invalid.')
     return {
+      enabled: manager.marketplaceEpcGeoLimitsEnabled,
       limitsByGeo,
       available: true,
     }
   } catch (error) {
     if (!isMissingMarketplaceEpcGeoLimitsColumn(error)) throw error
     marketplaceEpcSettingsColumnsAvailable = false
-    return { limitsByGeo: {}, available: false }
+    return { enabled: false, limitsByGeo: {}, available: false }
   }
 }

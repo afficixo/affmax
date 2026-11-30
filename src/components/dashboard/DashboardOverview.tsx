@@ -1,6 +1,13 @@
 'use client'
 
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FocusEvent as ReactFocusEvent,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { usePathname, useRouter } from 'next/navigation'
@@ -76,6 +83,7 @@ import {
   toolPublicPath,
   writeJson,
 } from '@/lib/incentive-tools'
+import { activeOfferReportGeoCountryCodes } from '@/lib/offer-geo'
 import {
   buildPublicTrackingUrl,
   getTrackingDomainOrigin,
@@ -670,6 +678,155 @@ const CampaignDeviceIcons = ({ devices }: { devices: string[] }) => {
   )
 }
 
+type SearchableGeoOption = { value: string; label: string }
+
+function SearchableGeoSelect({
+  id,
+  value,
+  options,
+  disabled,
+  onChange,
+}: {
+  id: string
+  value: string
+  options: SearchableGeoOption[]
+  disabled: boolean
+  onChange: (value: string) => void
+}) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const activeOptionRef = useRef<HTMLButtonElement>(null)
+  const [isOpen, setIsOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [activeIndex, setActiveIndex] = useState(-1)
+  const selectedOption = options.find((option) => option.value === value)
+  const filteredOptions = options.filter((option) => (
+    `${option.value} ${option.label}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+  ))
+
+  useEffect(() => {
+    if (!isOpen) return
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (event.target instanceof Node && !containerRef.current?.contains(event.target)) {
+        setIsOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', closeOnOutsidePointer)
+    return () => document.removeEventListener('pointerdown', closeOnOutsidePointer)
+  }, [isOpen])
+
+  useEffect(() => {
+    activeOptionRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [activeIndex, filteredOptions.length, isOpen])
+
+  const selectOption = (option: SearchableGeoOption) => {
+    onChange(option.value)
+    setQuery('')
+    setIsOpen(false)
+  }
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      setIsOpen(true)
+      if (filteredOptions.length) {
+        setActiveIndex((index) => index < 0 ? 0 : (index + 1) % filteredOptions.length)
+      }
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      setIsOpen(true)
+      if (filteredOptions.length) {
+        setActiveIndex((index) => index < 0 ? filteredOptions.length - 1 : (index - 1 + filteredOptions.length) % filteredOptions.length)
+      }
+    } else if (event.key === 'Enter' && isOpen && filteredOptions[activeIndex]) {
+      event.preventDefault()
+      selectOption(filteredOptions[activeIndex])
+    } else if (event.key === 'Escape') {
+      setIsOpen(false)
+      setQuery('')
+    }
+  }
+
+  return (
+    <div
+      className={styles.marketplaceGeoSelect}
+      ref={containerRef}
+      onBlur={(event: ReactFocusEvent<HTMLDivElement>) => {
+        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+          setIsOpen(false)
+        }
+      }}
+    >
+      <input
+        id={id}
+        className={styles.marketplaceGeoSelectInput}
+        type="search"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-controls={`${id}-options`}
+        aria-activedescendant={isOpen && filteredOptions[activeIndex] ? `${id}-option-${activeIndex}` : undefined}
+        autoComplete="off"
+        placeholder="Search or select a GEO"
+        value={isOpen ? query : selectedOption?.label || ''}
+        disabled={disabled}
+        onFocus={() => {
+          setIsOpen(true)
+          setQuery('')
+          setActiveIndex(-1)
+        }}
+        onClick={() => {
+          if (!isOpen) {
+            setIsOpen(true)
+            setQuery('')
+            setActiveIndex(-1)
+          }
+        }}
+        onChange={(event) => {
+          setQuery(event.target.value)
+          setActiveIndex(-1)
+          setIsOpen(true)
+        }}
+        onKeyDown={handleKeyDown}
+      />
+      <ChevronDown
+        className={`${styles.marketplaceGeoSelectIcon} ${isOpen ? styles.marketplaceGeoSelectIconOpen : ''}`}
+        size={14}
+        aria-hidden="true"
+      />
+      {isOpen && (
+        <div
+          className={styles.marketplaceGeoSelectOptions}
+          id={`${id}-options`}
+          role="listbox"
+          aria-label="Available offer GEOs"
+        >
+          {filteredOptions.length ? filteredOptions.map((option, index) => (
+            <button
+              type="button"
+              role="option"
+              aria-selected={option.value === value}
+              data-active={index === activeIndex}
+              className={styles.marketplaceGeoSelectOption}
+              id={`${id}-option-${index}`}
+              key={option.value}
+              ref={index === activeIndex ? activeOptionRef : undefined}
+              tabIndex={-1}
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => setActiveIndex(index)}
+              onClick={() => selectOption(option)}
+            >
+              {option.label}
+            </button>
+          )) : (
+            <p className={styles.marketplaceGeoSelectEmpty}>No matching GEOs.</p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 const offerCategories = ['App Install', 'E-mail Submit', 'CC Submit', 'PIN Submit', 'Survey', 'Sweepstakes', 'Jobs', 'Rewards', 'Shopping', 'Finance', 'Gaming']
 const incentiveOfferTypeOptions = ['CPI', 'CPE', 'SOI', 'CPL']
 const standardOfferTypeOptions = ['CPL', 'CPE', 'CPI', 'SOI']
@@ -819,6 +976,7 @@ type AccountDetailsForm = {
   leadNotifications: boolean
   campaignEmailUpdates: boolean
   marketplaceEpcLimitsByGeo: Array<{ countryCode: string; limit: string }>
+  marketplaceEpcGeoLimitsEnabled: boolean
   marketplaceEpcLimitsAvailable: boolean
 }
 
@@ -865,6 +1023,7 @@ const emptyAccountDetails: AccountDetailsForm = {
   leadNotifications: true,
   campaignEmailUpdates: true,
   marketplaceEpcLimitsByGeo: [],
+  marketplaceEpcGeoLimitsEnabled: false,
   marketplaceEpcLimitsAvailable: false,
 }
 
@@ -1558,6 +1717,7 @@ export default function DashboardOverview() {
         marketplaceEpcLimitsByGeo: Object.entries(profile.marketplaceEpcLimitsByGeo || {})
           .sort(([first], [second]) => first.localeCompare(second))
           .map(([countryCode, limit]) => ({ countryCode, limit: String(limit) })),
+        marketplaceEpcGeoLimitsEnabled: profile.marketplaceEpcGeoLimitsEnabled === true,
         marketplaceEpcLimitsAvailable: profile.marketplaceEpcLimitsAvailable === true,
       })
       setAccountProfile({
@@ -2875,6 +3035,15 @@ export default function DashboardOverview() {
   const allCampaignOffers = [...seedCampaignOffers, ...seedIncentiveOffers, ...customCampaignOffers]
     .filter((campaign) => !deletedCampaignIds.includes(campaign.id))
     .map((campaign) => mergeCampaignOverride(campaign, managedCampaignOverrides.find((override) => override.id === campaign.id)))
+  const availableMarketplaceEpcGeos = activeOfferReportGeoCountryCodes(allCampaignOffers)
+  const hasUnconfiguredMarketplaceEpcGeo = availableMarketplaceEpcGeos.some((geo) => (
+    !accountDetails.marketplaceEpcLimitsByGeo.some((row) => row.countryCode === geo)
+  ))
+  const marketplaceEpcGeoNames = new Intl.DisplayNames(['en'], { type: 'region' })
+  const marketplaceEpcGeoOptions = (geos: string[]): SearchableGeoOption[] => geos.map((geo) => ({
+    value: geo,
+    label: `${geo} - ${marketplaceEpcGeoNames.of(geo) || geo}`,
+  }))
   const campaignOffers = allCampaignOffers.filter((campaign) => {
     const isIncentiveOffer = campaign.placement === 'INCENTIVE'
     return pathname === '/incentive_offers' ? isIncentiveOffer : !isIncentiveOffer
@@ -3184,7 +3353,11 @@ export default function DashboardOverview() {
     setPageNotice('')
     try {
       const marketplaceEpcLimitsByGeo: Record<string, number> = {}
-      if (userRole === 'MANAGER' && accountDetails.marketplaceEpcLimitsAvailable) {
+      if (
+        userRole === 'MANAGER'
+        && accountDetails.marketplaceEpcLimitsAvailable
+        && accountDetails.marketplaceEpcGeoLimitsEnabled
+      ) {
         for (const row of accountDetails.marketplaceEpcLimitsByGeo) {
           const countryCode = row.countryCode.trim().toUpperCase()
           const limit = Number(row.limit)
@@ -3224,7 +3397,12 @@ export default function DashboardOverview() {
           leadNotifications: accountDetails.leadNotifications,
           campaignEmailUpdates: accountDetails.campaignEmailUpdates,
           ...(userRole === 'MANAGER' && accountDetails.marketplaceEpcLimitsAvailable
-            ? { marketplaceEpcLimitsByGeo }
+            ? {
+                marketplaceEpcGeoLimitsEnabled: accountDetails.marketplaceEpcGeoLimitsEnabled,
+                ...(accountDetails.marketplaceEpcGeoLimitsEnabled
+                  ? { marketplaceEpcLimitsByGeo }
+                  : {}),
+              }
             : {}),
         }),
       })
@@ -7010,66 +7188,112 @@ export default function DashboardOverview() {
                 </div>
                 {userRole === 'MANAGER' && (
                   <div className={styles.marketplaceGeoLimitList}>
+                    <label className={styles.marketplaceGeoLimitToggle}>
+                      <input
+                        type="checkbox"
+                        checked={accountDetails.marketplaceEpcGeoLimitsEnabled}
+                        disabled={!accountDetails.marketplaceEpcLimitsAvailable}
+                        onChange={(event) => setAccountDetails((current) => ({
+                          ...current,
+                          marketplaceEpcGeoLimitsEnabled: event.target.checked,
+                        }))}
+                      />
+                      <span>Enforce GEO-specific marketplace EPC limits</span>
+                    </label>
                     <p className={styles.marketplaceGeoLimitNotice}>
-                      Only configured target GEOs have an EPC cap. Unconfigured and unknown GEOs have no cap.
+                      {accountDetails.marketplaceEpcGeoLimitsEnabled
+                        ? 'Only configured target GEOs have an EPC cap. Unconfigured and unknown GEOs have no cap.'
+                        : 'Enforcement is off. Your saved GEO limits are retained and will not restrict conversions.'}
                       {!accountDetails.marketplaceEpcLimitsAvailable
                         && ' Apply the GEO EPC limits database migration to configure caps.'}
                     </p>
-                    {accountDetails.marketplaceEpcLimitsByGeo.map((row, index) => (
-                      <div className={styles.marketplaceGeoLimitRow} key={`${row.countryCode}-${index}`}>
-                        <label className={styles.dataField}>
-                          GEO country code
-                          <input
-                            type="text"
-                            maxLength={2}
-                            placeholder="US"
-                            disabled={!accountDetails.marketplaceEpcLimitsAvailable}
-                            value={row.countryCode}
-                            onChange={(event) => setAccountDetails((current) => ({
+                    {!availableMarketplaceEpcGeos.length && (
+                      <p className={styles.marketplaceGeoLimitNotice}>No GEOs with available offers were found.</p>
+                    )}
+                    {accountDetails.marketplaceEpcLimitsByGeo.map((row, index) => {
+                      const usedByOtherRows = new Set(accountDetails.marketplaceEpcLimitsByGeo
+                        .filter((_, itemIndex) => itemIndex !== index)
+                        .map((item) => item.countryCode))
+                      const rowGeoOptions = availableMarketplaceEpcGeos.filter((geo) => (
+                        !usedByOtherRows.has(geo)
+                      ))
+                      if (
+                        row.countryCode
+                        && availableMarketplaceEpcGeos.includes(row.countryCode)
+                        && !usedByOtherRows.has(row.countryCode)
+                        && !rowGeoOptions.includes(row.countryCode)
+                      ) {
+                        rowGeoOptions.unshift(row.countryCode)
+                      }
+                      const savedGeoIsUnavailable = row.countryCode
+                        && !availableMarketplaceEpcGeos.includes(row.countryCode)
+                      const geoOptions = marketplaceEpcGeoOptions(rowGeoOptions)
+                      if (savedGeoIsUnavailable) {
+                        geoOptions.unshift({
+                          value: row.countryCode,
+                          label: `${row.countryCode} - ${marketplaceEpcGeoNames.of(row.countryCode) || row.countryCode} (no active offers)`,
+                        })
+                      }
+
+                      return (
+                        <div className={styles.marketplaceGeoLimitRow} key={`${row.countryCode}-${index}`}>
+                          <div className={styles.dataField}>
+                            <label htmlFor={`marketplace-geo-${index}`}>Offer GEO</label>
+                            <SearchableGeoSelect
+                              id={`marketplace-geo-${index}`}
+                              value={row.countryCode}
+                              options={geoOptions}
+                              disabled={!accountDetails.marketplaceEpcLimitsAvailable || !accountDetails.marketplaceEpcGeoLimitsEnabled}
+                              onChange={(countryCode) => setAccountDetails((current) => ({
+                                ...current,
+                                marketplaceEpcLimitsByGeo: current.marketplaceEpcLimitsByGeo.map((item, itemIndex) => (
+                                  itemIndex === index
+                                    ? { ...item, countryCode }
+                                    : item
+                                )),
+                              }))}
+                            />
+                          </div>
+                          <label className={styles.dataField}>
+                            EPC limit ($)
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              disabled={!accountDetails.marketplaceEpcLimitsAvailable || !accountDetails.marketplaceEpcGeoLimitsEnabled}
+                              value={row.limit}
+                              onChange={(event) => setAccountDetails((current) => ({
+                                ...current,
+                                marketplaceEpcLimitsByGeo: current.marketplaceEpcLimitsByGeo.map((item, itemIndex) => (
+                                  itemIndex === index ? { ...item, limit: event.target.value } : item
+                                )),
+                              }))}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            className={styles.pageSecondaryButton}
+                            aria-label={`Remove ${row.countryCode || 'GEO'} limit`}
+                            disabled={!accountDetails.marketplaceEpcLimitsAvailable || !accountDetails.marketplaceEpcGeoLimitsEnabled}
+                            onClick={() => setAccountDetails((current) => ({
                               ...current,
-                              marketplaceEpcLimitsByGeo: current.marketplaceEpcLimitsByGeo.map((item, itemIndex) => (
-                                itemIndex === index
-                                  ? { ...item, countryCode: event.target.value.toUpperCase() }
-                                  : item
-                              )),
+                              marketplaceEpcLimitsByGeo: current.marketplaceEpcLimitsByGeo.filter((_, itemIndex) => itemIndex !== index),
                             }))}
-                          />
-                        </label>
-                        <label className={styles.dataField}>
-                          EPC limit ($)
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            disabled={!accountDetails.marketplaceEpcLimitsAvailable}
-                            value={row.limit}
-                            onChange={(event) => setAccountDetails((current) => ({
-                              ...current,
-                              marketplaceEpcLimitsByGeo: current.marketplaceEpcLimitsByGeo.map((item, itemIndex) => (
-                                itemIndex === index ? { ...item, limit: event.target.value } : item
-                              )),
-                            }))}
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          className={styles.pageSecondaryButton}
-                          aria-label={`Remove ${row.countryCode || 'GEO'} limit`}
-                          disabled={!accountDetails.marketplaceEpcLimitsAvailable}
-                          onClick={() => setAccountDetails((current) => ({
-                            ...current,
-                            marketplaceEpcLimitsByGeo: current.marketplaceEpcLimitsByGeo.filter((_, itemIndex) => itemIndex !== index),
-                          }))}
-                        >
-                          <Trash2 size={14} />
-                          Remove
-                        </button>
-                      </div>
-                    ))}
+                          >
+                            <Trash2 size={14} />
+                            Remove
+                          </button>
+                        </div>
+                      )
+                    })}
                     <button
                       type="button"
                       className={styles.pageSecondaryButton}
-                      disabled={!accountDetails.marketplaceEpcLimitsAvailable}
+                      disabled={
+                        !accountDetails.marketplaceEpcLimitsAvailable
+                        || !accountDetails.marketplaceEpcGeoLimitsEnabled
+                        || !hasUnconfiguredMarketplaceEpcGeo
+                      }
                       onClick={() => setAccountDetails((current) => ({
                         ...current,
                         marketplaceEpcLimitsByGeo: [

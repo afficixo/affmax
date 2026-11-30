@@ -27,7 +27,7 @@ The product is designed to make that experience feel straightforward: a consider
 
 ## Marketplace conversion EPC limit
 
-Managers can set country-specific marketplace conversion EPC limits under Account > Settings. There is no global fallback: unconfigured and unknown GEOs have no EPC cap. For each incoming conversion, the local offer's target GEO selects the limit. EPC uses current UTC-day non-reversed conversion revenue divided by unique clicks for that GEO, matching the Geo report's attribution. If EPC is above the configured limit, the inbound marketplace callback is acknowledged but no conversion is saved.
+Managers can enable or disable country-specific marketplace conversion EPC enforcement under Account > Settings; disabling enforcement preserves the saved GEO limits. There is no global fallback: unconfigured and unknown GEOs have no EPC cap. For each incoming conversion, the local offer's target GEO selects the limit. EPC uses current UTC-day non-reversed conversion revenue divided by unique clicks for that GEO, matching the Geo report's attribution. If enforcement is enabled and EPC is above the configured limit, the inbound marketplace callback is acknowledged but no conversion is saved.
 
 ## A focused foundation
 

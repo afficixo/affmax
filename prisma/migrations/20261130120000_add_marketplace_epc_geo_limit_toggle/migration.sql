@@ -1,0 +1,2 @@
+ALTER TABLE "users"
+ADD COLUMN "marketplaceEpcGeoLimitsEnabled" BOOLEAN NOT NULL DEFAULT TRUE;

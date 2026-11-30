@@ -327,6 +327,7 @@ export async function ingestMarketplacePostback(
   }
   const offerGeo = offerReportGeoCountryCode(offer) || 'XX'
   const epcLimit = getMarketplaceEpcLimitForGeo(
+    epcSetting.enabled,
     epcSetting.limitsByGeo,
     offerGeo,
   )

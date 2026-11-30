@@ -117,9 +117,10 @@ test('uses configured GEO limits and leaves unconfigured GEOs uncapped', () => {
 
   assert.ok(limits)
   assert.deepEqual(limits, { US: 0.1, JP: 0.2 })
-  assert.equal(getMarketplaceEpcLimitForGeo(limits, 'us'), 0.1)
-  assert.equal(getMarketplaceEpcLimitForGeo(limits, 'CA'), undefined)
-  assert.equal(getMarketplaceEpcLimitForGeo(limits, 'XX'), undefined)
+  assert.equal(getMarketplaceEpcLimitForGeo(true, limits, 'us'), 0.1)
+  assert.equal(getMarketplaceEpcLimitForGeo(true, limits, 'CA'), undefined)
+  assert.equal(getMarketplaceEpcLimitForGeo(true, limits, 'XX'), undefined)
+  assert.equal(getMarketplaceEpcLimitForGeo(false, limits, 'us'), undefined)
 })
 
 test('rejects invalid and ambiguous country-specific EPC limits', () => {
@@ -141,6 +142,11 @@ test('only treats a missing GEO EPC settings column as a pending schema migratio
     clientVersion: 'test',
     meta: { column: 'users.marketplaceEpcLimitsByGeo' },
   })
+  const missingToggleColumn = new Prisma.PrismaClientKnownRequestError('Missing column', {
+    code: 'P2022',
+    clientVersion: 'test',
+    meta: { column: 'users.marketplaceEpcGeoLimitsEnabled' },
+  })
   const missingOtherColumn = new Prisma.PrismaClientKnownRequestError('Missing column', {
     code: 'P2022',
     clientVersion: 'test',
@@ -149,6 +155,7 @@ test('only treats a missing GEO EPC settings column as a pending schema migratio
 
   assert.equal(isMissingMarketplaceEpcGeoLimitsColumn(missingLegacyEpcColumn), false)
   assert.equal(isMissingMarketplaceEpcGeoLimitsColumn(missingGeoEpcColumn), true)
+  assert.equal(isMissingMarketplaceEpcGeoLimitsColumn(missingToggleColumn), true)
   assert.equal(isMissingMarketplaceEpcGeoLimitsColumn(missingOtherColumn), false)
   assert.equal(isMissingMarketplaceEpcGeoLimitsColumn(new Error('database unavailable')), false)
 })

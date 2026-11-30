@@ -117,6 +117,7 @@ function serializeProfile(user: {
   createdAt: Date
   lastLogin: Date | null
 }, epcSetting?: {
+  enabled: boolean
   limitsByGeo: MarketplaceEpcLimitsByGeo
   available: boolean
 }) {
@@ -150,6 +151,7 @@ function serializeProfile(user: {
     ...(user.role === 'MANAGER'
       ? {
           marketplaceEpcLimitsByGeo: epcSetting?.limitsByGeo ?? {},
+          marketplaceEpcGeoLimitsEnabled: epcSetting?.enabled ?? false,
           marketplaceEpcLimitsAvailable: epcSetting?.available ?? false,
         }
       : {}),
@@ -206,6 +208,7 @@ export async function PATCH(request: Request) {
       Object.prototype.hasOwnProperty.call(body, field)
     ))
     const hasMarketplaceEpcLimitsByGeo = Object.prototype.hasOwnProperty.call(body, 'marketplaceEpcLimitsByGeo')
+    const hasMarketplaceEpcGeoLimitsEnabled = Object.prototype.hasOwnProperty.call(body, 'marketplaceEpcGeoLimitsEnabled')
     const marketplaceEpcLimitsByGeo = hasMarketplaceEpcLimitsByGeo
       ? normalizeMarketplaceEpcLimitsByGeo(body.marketplaceEpcLimitsByGeo)
       : null
@@ -216,10 +219,19 @@ export async function PATCH(request: Request) {
         { status: 403, headers: getCorsHeaders(origin) },
       )
     }
-    if (hasMarketplaceEpcLimitsByGeo && user.role !== 'MANAGER') {
+    if ((hasMarketplaceEpcLimitsByGeo || hasMarketplaceEpcGeoLimitsEnabled) && user.role !== 'MANAGER') {
       return NextResponse.json(
         { error: 'Only managers can update marketplace EPC limits' },
         { status: 403, headers: getCorsHeaders(origin) },
+      )
+    }
+    if (
+      hasMarketplaceEpcGeoLimitsEnabled
+      && typeof body.marketplaceEpcGeoLimitsEnabled !== 'boolean'
+    ) {
+      return NextResponse.json(
+        { error: 'Marketplace GEO EPC enforcement must be enabled or disabled' },
+        { status: 400, headers: getCorsHeaders(origin) },
       )
     }
     if (hasMarketplaceEpcLimitsByGeo && !marketplaceEpcLimitsByGeo) {
@@ -232,7 +244,10 @@ export async function PATCH(request: Request) {
     const epcSetting = user.role === 'MANAGER'
       ? await getMarketplaceEpcSettings(user.id)
       : undefined
-    if (hasMarketplaceEpcLimitsByGeo && !epcSetting?.available) {
+    if (
+      (hasMarketplaceEpcLimitsByGeo || hasMarketplaceEpcGeoLimitsEnabled)
+      && !epcSetting?.available
+    ) {
       return NextResponse.json(
         { error: 'Marketplace EPC limit is unavailable until the database schema is updated.' },
         { status: 503, headers: getCorsHeaders(origin) },
@@ -328,15 +343,26 @@ export async function PATCH(request: Request) {
     if (hasMarketplaceEpcLimitsByGeo && marketplaceEpcLimitsByGeo) {
       updateData.marketplaceEpcLimitsByGeo = marketplaceEpcLimitsByGeo
     }
+    if (hasMarketplaceEpcGeoLimitsEnabled) {
+      updateData.marketplaceEpcGeoLimitsEnabled = body.marketplaceEpcGeoLimitsEnabled
+    }
     const profile = await prisma.user.update({
       where: { id: user.id },
       data: updateData,
       select: profileSelect,
     })
 
-    const nextEpcSetting = epcSetting && hasMarketplaceEpcLimitsByGeo && marketplaceEpcLimitsByGeo
-      ? { ...epcSetting, limitsByGeo: marketplaceEpcLimitsByGeo }
-      : epcSetting
+    const nextEpcSetting = epcSetting
+      ? {
+          ...epcSetting,
+          ...(hasMarketplaceEpcLimitsByGeo && marketplaceEpcLimitsByGeo
+            ? { limitsByGeo: marketplaceEpcLimitsByGeo }
+            : {}),
+          ...(hasMarketplaceEpcGeoLimitsEnabled
+            ? { enabled: body.marketplaceEpcGeoLimitsEnabled }
+            : {}),
+        }
+      : undefined
     return NextResponse.json(
       { profile: serializeProfile(profile, nextEpcSetting) },
       { headers: getCorsHeaders(origin) },

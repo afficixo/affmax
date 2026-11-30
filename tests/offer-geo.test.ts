@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  activeOfferReportGeoCountryCodes,
   offerGeoCountryCode,
   offerMatchesVisitorCountry,
   offerReportGeoCountryCode,
@@ -27,6 +28,17 @@ test('uses Geo report target-GEO precedence for EPC attribution', () => {
   assert.equal(offerReportGeoCountryCode({ country: 'US', countries: ['JP'] }), 'US')
   assert.equal(offerReportGeoCountryCode({ country: 'GLOBAL', countries: ['jp', 'CA'] }), 'JP')
   assert.equal(offerReportGeoCountryCode({ country: 'GLOBAL', countries: ['GLOBAL'] }), null)
+})
+
+test('lists unique report GEOs only from active offers', () => {
+  assert.deepEqual(activeOfferReportGeoCountryCodes([
+    { country: 'US', countries: ['US'], status: 'ACTIVE' },
+    { country: 'US', countries: ['US'], status: 'ACTIVE' },
+    { country: 'JP', countries: ['JP'], status: 'PAUSED' },
+    { country: 'CA', countries: ['CA'], placement: 'INCENTIVE', incentiveActive: false },
+    { country: 'GLOBAL', countries: ['GLOBAL'], status: 'ACTIVE' },
+    { country: 'GLOBAL', countries: ['DE'], status: 'ACTIVE' },
+  ]), ['DE', 'US'])
 })
 
 test('matches offers against any of their configured countries', () => {
