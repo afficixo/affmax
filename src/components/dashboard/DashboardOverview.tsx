@@ -5973,16 +5973,18 @@ export default function DashboardOverview() {
                     <div
                       className={styles.publisherSmartlinkEarnings}
                       role="group"
-                      aria-label={`Earnings since last invoice: ${formatCrackBountyMoney(link.earningsSinceLastInvoice)}`}
+                      aria-label={`Earnings since last invoice, this week: ${formatCrackBountyMoney(link.earningsSinceLastInvoice)}`}
                     >
                       <strong>{formatCrackBountyMoney(link.earningsSinceLastInvoice)}</strong>
+                      <small>This week</small>
                     </div>
                     <div
                       className={`${styles.publisherSmartlinkEarnings} ${styles.publisherSmartlinkPendingEarnings}`}
                       role="group"
-                      aria-label={`Latest pending invoice: ${formatCrackBountyMoney(link.pendingEarnings)}`}
+                      aria-label={`Latest pending invoice, last week: ${formatCrackBountyMoney(link.pendingEarnings)}`}
                     >
                       <strong>{formatCrackBountyMoney(link.pendingEarnings)}</strong>
+                      <small>Last week</small>
                     </div>
                   </div>
                   <div className={styles.publisherSmartlinkActions}>
