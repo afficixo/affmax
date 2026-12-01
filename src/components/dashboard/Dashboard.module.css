@@ -6901,6 +6901,39 @@ input.reportRangeInput {
   font-size: 11px;
 }
 
+.publisherSmartlinkEarningCards {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.publisherSmartlinkEarnings {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 150px;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: #f7faf7;
+}
+
+.publisherSmartlinkEarnings strong {
+  color: #347744;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.publisherSmartlinkPendingEarnings {
+  background: #fffbf3;
+}
+
+.publisherSmartlinkPendingEarnings strong {
+  color: #94651c;
+}
+
 .publisherSmartlinkActions {
   display: flex;
   flex: 0 0 auto;
@@ -7320,6 +7353,16 @@ input.reportRangeInput {
   .publisherSmartlinkOfferHeader {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .publisherSmartlinkEarningCards {
+    width: 100%;
+    align-items: stretch;
+    flex-wrap: wrap;
+  }
+
+  .publisherSmartlinkEarnings {
+    flex: 1 1 150px;
   }
 
   .publisherSmartlinkOfferSearch {

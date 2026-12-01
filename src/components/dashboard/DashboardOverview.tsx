@@ -481,6 +481,8 @@ type PublisherSmartlinkRecord = {
   name: string
   createdAt: string
   publisherSubId: string
+  earningsSinceLastInvoice: number
+  pendingEarnings: number
 }
 
 /** Dashboard topbar ticker strings */
@@ -5966,6 +5968,22 @@ export default function DashboardOverview() {
                     <code className={styles.publisherSmartlinkSubId} aria-label="Smartlink SubID 1">
                       {link.publisherSubId}
                     </code>
+                  </div>
+                  <div className={styles.publisherSmartlinkEarningCards}>
+                    <div
+                      className={styles.publisherSmartlinkEarnings}
+                      role="group"
+                      aria-label={`Earnings since last invoice: ${formatCrackBountyMoney(link.earningsSinceLastInvoice)}`}
+                    >
+                      <strong>{formatCrackBountyMoney(link.earningsSinceLastInvoice)}</strong>
+                    </div>
+                    <div
+                      className={`${styles.publisherSmartlinkEarnings} ${styles.publisherSmartlinkPendingEarnings}`}
+                      role="group"
+                      aria-label={`Latest pending invoice: ${formatCrackBountyMoney(link.pendingEarnings)}`}
+                    >
+                      <strong>{formatCrackBountyMoney(link.pendingEarnings)}</strong>
+                    </div>
                   </div>
                   <div className={styles.publisherSmartlinkActions}>
                     <div className={styles.publisherSmartlinkReportAction}>

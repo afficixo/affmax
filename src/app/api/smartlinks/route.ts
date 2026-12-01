@@ -98,8 +98,60 @@ export async function GET(request: Request) {
       const publisherSubId = await ensurePublisherSmartlinkSubId(link.id, link.publisherSubId)
       return publisherSubId ? { ...link, publisherSubId } : null
     }))
+    const validLinks = linksWithSubIds.filter((link) => link !== null)
+    const subIds = validLinks.map((link) => link.publisherSubId)
+    const [availableEarnings, latestPendingInvoice] = await Promise.all([
+      subIds.length
+        ? prisma.conversionLead.groupBy({
+            by: ['sub3'],
+            where: {
+              userId: auth.user.id,
+              sub3: { in: subIds },
+              publisherInvoiceId: null,
+              payout: { not: null },
+              OR: [{ status: { not: 'Reversed' } }, { status: null }],
+            },
+            _sum: { payout: true },
+          })
+        : Promise.resolve([]),
+      subIds.length
+        ? prisma.publisherPaymentInvoice.findFirst({
+            where: {
+              publisherId: auth.user.id,
+              status: 'PENDING',
+            },
+            select: { id: true },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          })
+        : Promise.resolve(null),
+    ])
+    const pendingEarnings = latestPendingInvoice
+      ? await prisma.conversionLead.groupBy({
+          by: ['sub3'],
+          where: {
+            userId: auth.user.id,
+            sub3: { in: subIds },
+            publisherInvoiceId: latestPendingInvoice.id,
+            payout: { not: null },
+            OR: [{ status: { not: 'Reversed' } }, { status: null }],
+          },
+          _sum: { payout: true },
+        })
+      : []
+    const earningsBySubId = (rows: typeof availableEarnings) => new Map(
+      rows
+        .filter((row) => row.sub3 !== null)
+        .map((row) => [row.sub3!, Number(row._sum.payout ?? 0)]),
+    )
+    const availableEarningsBySubId = earningsBySubId(availableEarnings)
+    const pendingEarningsBySubId = earningsBySubId(pendingEarnings)
+
     return NextResponse.json({
-      links: linksWithSubIds.filter((link) => link !== null),
+      links: validLinks.map((link) => ({
+        ...link,
+        earningsSinceLastInvoice: availableEarningsBySubId.get(link.publisherSubId) ?? 0,
+        pendingEarnings: pendingEarningsBySubId.get(link.publisherSubId) ?? 0,
+      })),
       availableOfferIds: offerSettings.availableOfferIds,
       offerIds: offerSettings.offerIds,
     }, {
@@ -164,7 +216,7 @@ export async function POST(request: Request) {
     }
 
     const link = await createPublisherSmartlink(name, auth.user.id)
-    return NextResponse.json({ link }, {
+    return NextResponse.json({ link: { ...link, earningsSinceLastInvoice: 0, pendingEarnings: 0 } }, {
       status: 201,
       headers: { ...getCorsHeaders(auth.origin), 'Cache-Control': 'no-store' },
     })
