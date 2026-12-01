@@ -47,7 +47,7 @@ export const metadata: Metadata = {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-white" aria-hidden="true" />}>
+    <Suspense fallback={<div className="min-h-screen bg-[#070c15]" aria-hidden="true" />}>
       <LoginClient />
     </Suspense>
   );
