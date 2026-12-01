@@ -94,7 +94,6 @@ import {
 } from '@/lib/campaign-offers'
 import { publisherSmartlinkTrackingCode } from '@/lib/smartlink'
 import { toCampaignImageSource } from '@/lib/campaign-images'
-import { normalizeHourlySeries } from '@/lib/dashboard-chart'
 import {
   hasRequiredMarketplacePostbackTokens,
   type MarketplacePostbackTokens,
@@ -4169,17 +4168,21 @@ export default function DashboardOverview() {
       setPageNotice('Offer status could not be saved. Check your connection and try again.')
     }
   }
-  const chartRevenueY = normalizeHourlySeries(dashboardHourly.revenue)
-  const chartClickY = normalizeHourlySeries(dashboardHourly.clicks)
-  const chartConversionY = normalizeHourlySeries(dashboardHourly.conversions)
-  const chartRevenuePoints = chartRevenueY
-    .map((y, index) => `${36 + index * 19.2},${y}`)
+  const maxHourly = Math.max(
+    1,
+    ...dashboardHourly.clicks,
+    ...dashboardHourly.conversions,
+    ...dashboardHourly.revenue,
+  )
+  const scaleHourly = (value: number) => 210 - (value / maxHourly) * 200
+  const chartRevenuePoints = dashboardHourly.revenue
+    .map((value, index) => `${36 + index * 19.2},${scaleHourly(value)}`)
     .join(' ')
-  const chartClickPoints = chartClickY
-    .map((y, index) => `${36 + index * 19.2},${y}`)
+  const chartClickPoints = dashboardHourly.clicks
+    .map((value, index) => `${36 + index * 19.2},${scaleHourly(value)}`)
     .join(' ')
-  const chartConversionPoints = chartConversionY
-    .map((y, index) => `${36 + index * 19.2},${y}`)
+  const chartConversionPoints = dashboardHourly.conversions
+    .map((value, index) => `${36 + index * 19.2},${scaleHourly(value)}`)
     .join(' ')
   const money = (value: number) => `$${value.toFixed(value >= 100 || Number.isInteger(value) ? 0 : 2)}`
   const reverseConversion = async (conversionId: string, payout: number) => {
@@ -8099,27 +8102,26 @@ export default function DashboardOverview() {
         {isDashboard && <div className={styles.dashboardGrid}>
           <section className={`${styles.panel} ${styles.performancePanel}`}>
             <h2><span className={styles.titleIcon}>ϟ</span> TODAY PERFORMANCE</h2>
-            <p className={styles.chartScaleNote}>Each line is scaled to its own peak. Hover a point to see actual values (UTC).</p>
             <div className={styles.chartWrap}>
-              <div className={styles.yLabels}>{['100%', '90%', '80%', '70%', '60%', '50%', '40%', '30%', '20%', '10%', '0%'].map((label) => <span key={label}>{label}</span>)}</div>
+              <div className={styles.yLabels}>{['1.0', '0.9', '0.8', '0.7', '0.6', '0.5', '0.4', '0.3', '0.2', '0.1', '0'].map((label) => <span key={label}>{label}</span>)}</div>
               <div className={styles.chart}>
                 <div className={styles.chartGrid} />
-                <svg viewBox="0 0 480 224" preserveAspectRatio="none" role="img" aria-label="Today's hourly clicks, conversions, and revenue trends, each scaled independently to its peak. Hours are UTC.">
+                <svg viewBox="0 0 480 224" preserveAspectRatio="none" role="img" aria-label="Today's hourly clicks, conversions, and revenue trends on one shared scale. Hours are UTC.">
                   <polyline points={chartRevenuePoints} fill="none" stroke="var(--dashboard-chart-revenue)" strokeWidth="3" vectorEffect="non-scaling-stroke" />
                   <polyline points={chartClickPoints} fill="none" stroke="var(--dashboard-chart-clicks)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
                   <polyline points={chartConversionPoints} fill="none" stroke="var(--dashboard-chart-conversions)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
                   {dashboardHourly.revenue.map((value, index) => (
-                    <circle key={`rev-${index}`} cx={36 + index * 19.2} cy={chartRevenueY[index]} r="3" fill="var(--dashboard-chart-revenue)">
+                    <circle key={`rev-${index}`} cx={36 + index * 19.2} cy={scaleHourly(value)} r="3" fill="var(--dashboard-chart-revenue)">
                       <title>{`${index}:00 UTC — Revenue: ${formatCrackBountyMoney(value)}`}</title>
                     </circle>
                   ))}
                   {dashboardHourly.clicks.map((value, index) => (
-                    <circle key={`click-${index}`} cx={36 + index * 19.2} cy={chartClickY[index]} r="2.5" fill="var(--dashboard-chart-clicks)">
+                    <circle key={`click-${index}`} cx={36 + index * 19.2} cy={scaleHourly(value)} r="2.5" fill="var(--dashboard-chart-clicks)">
                       <title>{`${index}:00 UTC — Clicks: ${value}`}</title>
                     </circle>
                   ))}
                   {dashboardHourly.conversions.map((value, index) => (
-                    <circle key={`conv-${index}`} cx={36 + index * 19.2} cy={chartConversionY[index]} r="2.5" fill="var(--dashboard-chart-conversions)">
+                    <circle key={`conv-${index}`} cx={36 + index * 19.2} cy={scaleHourly(value)} r="2.5" fill="var(--dashboard-chart-conversions)">
                       <title>{`${index}:00 UTC — Conversions: ${value}`}</title>
                     </circle>
                   ))}
