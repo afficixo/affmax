@@ -94,6 +94,7 @@ import {
 } from '@/lib/campaign-offers'
 import { publisherSmartlinkTrackingCode } from '@/lib/smartlink'
 import { toCampaignImageSource } from '@/lib/campaign-images'
+import { addServerDays, getServerDateKey, SERVER_TIME_ZONE } from '@/lib/server-time'
 import {
   hasRequiredMarketplacePostbackTokens,
   type MarketplacePostbackTokens,
@@ -1050,20 +1051,15 @@ function formatReportDateLabel(value: string) {
 }
 
 function getInitialReportDateRange() {
-  const end = new Date()
-  end.setUTCHours(12, 0, 0, 0)
-  const start = new Date(end)
-  start.setUTCDate(start.getUTCDate() - 6)
+  const end = getServerDateKey()
   return {
-    start: start.toISOString().slice(0, 10),
-    end: end.toISOString().slice(0, 10),
+    start: addServerDays(end, -6),
+    end,
   }
 }
 
 function getTodayReportDateRange() {
-  const today = new Date()
-  today.setUTCHours(12, 0, 0, 0)
-  const date = today.toISOString().slice(0, 10)
+  const date = getServerDateKey()
   return { start: date, end: date }
 }
 
@@ -1076,7 +1072,7 @@ function formatReportTableDate(value: string) {
   return date.toISOString().slice(0, 10)
 }
 
-/** Crack Bounty conversions DATE & TIME (EST): `09/11/2026 19:31:40` (DD/MM/YYYY). */
+/** Crack Bounty conversions DATE & TIME (server time): `09/11/2026 19:31:40` (DD/MM/YYYY). */
 function formatReportDateTime(value: string) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
@@ -1088,7 +1084,7 @@ function formatReportDateTime(value: string) {
     minute: '2-digit',
     second: '2-digit',
     hour12: false,
-    timeZone: 'America/New_York',
+    timeZone: SERVER_TIME_ZONE,
   }).formatToParts(date)
   const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value || ''
   return `${get('day')}/${get('month')}/${get('year')} ${get('hour')}:${get('minute')}:${get('second')}`
@@ -8106,23 +8102,23 @@ export default function DashboardOverview() {
               <div className={styles.yLabels}>{['1.0', '0.9', '0.8', '0.7', '0.6', '0.5', '0.4', '0.3', '0.2', '0.1', '0'].map((label) => <span key={label}>{label}</span>)}</div>
               <div className={styles.chart}>
                 <div className={styles.chartGrid} />
-                <svg viewBox="0 0 480 224" preserveAspectRatio="none" role="img" aria-label="Today's hourly clicks, conversions, and revenue trends on one shared scale. Hours are UTC.">
+                <svg viewBox="0 0 480 224" preserveAspectRatio="none" role="img" aria-label={`Today's hourly clicks, conversions, and revenue trends on one shared scale. Hours are ${SERVER_TIME_ZONE}.`}>
                   <polyline points={chartRevenuePoints} fill="none" stroke="var(--dashboard-chart-revenue)" strokeWidth="3" vectorEffect="non-scaling-stroke" />
                   <polyline points={chartClickPoints} fill="none" stroke="var(--dashboard-chart-clicks)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
                   <polyline points={chartConversionPoints} fill="none" stroke="var(--dashboard-chart-conversions)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
                   {dashboardHourly.revenue.map((value, index) => (
                     <circle key={`rev-${index}`} cx={36 + index * 19.2} cy={scaleHourly(value)} r="3" fill="var(--dashboard-chart-revenue)">
-                      <title>{`${index}:00 UTC — Revenue: ${formatCrackBountyMoney(value)}`}</title>
+                      <title>{`${index}:00 ${SERVER_TIME_ZONE} — Revenue: ${formatCrackBountyMoney(value)}`}</title>
                     </circle>
                   ))}
                   {dashboardHourly.clicks.map((value, index) => (
                     <circle key={`click-${index}`} cx={36 + index * 19.2} cy={scaleHourly(value)} r="2.5" fill="var(--dashboard-chart-clicks)">
-                      <title>{`${index}:00 UTC — Clicks: ${value}`}</title>
+                      <title>{`${index}:00 ${SERVER_TIME_ZONE} — Clicks: ${value}`}</title>
                     </circle>
                   ))}
                   {dashboardHourly.conversions.map((value, index) => (
                     <circle key={`conv-${index}`} cx={36 + index * 19.2} cy={scaleHourly(value)} r="2.5" fill="var(--dashboard-chart-conversions)">
-                      <title>{`${index}:00 UTC — Conversions: ${value}`}</title>
+                      <title>{`${index}:00 ${SERVER_TIME_ZONE} — Conversions: ${value}`}</title>
                     </circle>
                   ))}
                 </svg>

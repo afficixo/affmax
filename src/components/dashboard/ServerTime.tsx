@@ -1,13 +1,14 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { SERVER_TIME_ZONE } from '@/lib/server-time'
 
 export default function ServerTime() {
   const [time, setTime] = useState('--:--:--')
 
   useEffect(() => {
     const formatter = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'America/New_York',
+      timeZone: SERVER_TIME_ZONE,
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',

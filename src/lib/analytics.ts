@@ -3,6 +3,14 @@ import { lookupCountryCode } from '@/lib/ip2location'
 import { isCreditedConversionStatus } from '@/lib/conversion-reversal'
 import { offerGeoCountryCode, offerReportGeoCountryCode } from '@/lib/offer-geo'
 import { buildOfferClickDuplicateWhere } from '@/lib/offer-click-dedupe'
+import {
+  addServerDays,
+  getServerDateKey,
+  getServerHour,
+  serverDateStartFromKey,
+  startOfServerDay,
+  startOfServerMonth,
+} from '@/lib/server-time'
 
 export type AnalyticsScope = {
   role: 'MANAGER' | 'PUBLISHER'
@@ -10,18 +18,8 @@ export type AnalyticsScope = {
   publisherNumber?: number | null
 }
 
-function startOfDayUtc(date = new Date()) {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 0, 0, 0, 0))
-}
-
-function startOfMonthUtc(date = new Date()) {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1, 0, 0, 0, 0))
-}
-
-function daysAgoUtc(days: number, from = new Date()) {
-  const start = startOfDayUtc(from)
-  start.setUTCDate(start.getUTCDate() - days)
-  return start
+function daysAgoServer(days: number, from = new Date()) {
+  return serverDateStartFromKey(addServerDays(getServerDateKey(from), -days))
 }
 
 function leadWhere(scope: AnalyticsScope, from?: Date, to?: Date, includeReversed = false) {
@@ -63,8 +61,8 @@ function subIdReportParts(first: string | null) {
 }
 
 export async function getOverviewStats(scope: AnalyticsScope) {
-  const todayStart = startOfDayUtc()
-  const monthStart = startOfMonthUtc()
+  const todayStart = startOfServerDay()
+  const monthStart = startOfServerMonth()
 
   const [todayAgg, monthAgg, todayClicks, recentLeads, hourlyLeads, hourlyClicks, campaignOffers] = await Promise.all([
     prisma.conversionLead.aggregate({
@@ -125,10 +123,10 @@ export async function getOverviewStats(scope: AnalyticsScope) {
   }))
 
   for (const click of hourlyClicks) {
-    hourly[click.createdAt.getUTCHours()].clicks += 1
+    hourly[getServerHour(click.createdAt)].clicks += 1
   }
   for (const lead of hourlyLeads) {
-    const hour = lead.createdAt.getUTCHours()
+    const hour = getServerHour(lead.createdAt)
     hourly[hour].conversions += 1
     hourly[hour].revenue += Number(lead.payout ?? 0)
   }
@@ -178,16 +176,15 @@ export async function getReportData(
   const from = range?.allTime
     ? undefined
     : range?.from
-      ? new Date(`${range.from}T00:00:00.000Z`)
+      ? serverDateStartFromKey(range.from)
       : type === 'daily'
-        ? daysAgoUtc(29)
-        : startOfDayUtc()
+        ? daysAgoServer(29)
+        : startOfServerDay()
   const toExclusive = range?.allTime
     ? null
     : range?.to
-      ? new Date(`${range.to}T00:00:00.000Z`)
+      ? serverDateStartFromKey(addServerDays(range.to, 1))
       : null
-  if (toExclusive) toExclusive.setUTCDate(toExclusive.getUTCDate() + 1)
 
   const reportDateFilter = {
     ...(from ? { gte: from } : {}),
@@ -315,7 +312,7 @@ export async function getReportData(
     return created
   }
 
-  const dayKey = (date: Date) => date.toISOString().slice(0, 10)
+  const dayKey = (date: Date) => getServerDateKey(date)
 
   const countryDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' })
   const countryLabel = (code: string) => {
@@ -455,20 +452,16 @@ export async function getReportData(
   totals.cr = totals.clicks > 0 ? (totals.leads / totals.clicks) * 100 : (totals.leads > 0 ? 100 : 0)
 
   // Chart spans the selected report range (Crack Bounty Chart.js axis)
-  const chartEnd = range?.to
-    ? new Date(`${range.to}T00:00:00.000Z`)
-    : startOfDayUtc()
-  const chartStartDate = from || chartEnd
-  const chartStart = new Date(Date.UTC(chartStartDate.getUTCFullYear(), chartStartDate.getUTCMonth(), chartStartDate.getUTCDate()))
-  const dayCount = Math.max(
-    1,
-    Math.floor((chartEnd.getTime() - chartStart.getTime()) / 86400000) + 1,
-  )
+  const chartEndKey = range?.to || getServerDateKey()
+  const chartStartKey = from ? getServerDateKey(from) : chartEndKey
+  const chartStartCalendarDate = new Date(`${chartStartKey}T00:00:00.000Z`)
+  const chartEndCalendarDate = new Date(`${chartEndKey}T00:00:00.000Z`)
+  const dayCount = Math.max(1, Math.floor(
+    (chartEndCalendarDate.getTime() - chartStartCalendarDate.getTime()) / 86400000,
+  ) + 1)
   const dailyChart = new Map<string, { clicks: number; leads: number; revenue: number }>()
   for (let i = 0; i < dayCount; i += 1) {
-    const day = new Date(chartStart.getTime())
-    day.setUTCDate(chartStart.getUTCDate() + i)
-    dailyChart.set(dayKey(day), { clicks: 0, leads: 0, revenue: 0 })
+    dailyChart.set(addServerDays(chartStartKey, i), { clicks: 0, leads: 0, revenue: 0 })
   }
   for (const click of clicks) {
     const key = dayKey(click.createdAt)
@@ -488,11 +481,10 @@ export async function getReportData(
   const chartConversions: number[] = []
   const chartRevenue: number[] = []
   for (let i = 0; i < dayCount; i += 1) {
-    const day = new Date(chartStart.getTime())
-    day.setUTCDate(chartStart.getUTCDate() + i)
-    const key = dayKey(day)
+    const key = addServerDays(chartStartKey, i)
+    const [year, month, day] = key.split('-').map(Number)
     // Crack Bounty daily chart axis: DD/MM/YYYY
-    chartLabels.push(`${String(day.getUTCDate()).padStart(2, '0')}/${String(day.getUTCMonth() + 1).padStart(2, '0')}/${day.getUTCFullYear()}`)
+    chartLabels.push(`${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`)
     const bucket = dailyChart.get(key)
     chartClicks.push(bucket?.clicks ?? 0)
     chartConversions.push(bucket?.leads ?? 0)

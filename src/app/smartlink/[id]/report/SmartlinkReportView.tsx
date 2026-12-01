@@ -14,6 +14,15 @@ import { prisma } from '@/lib/db/prisma'
 import { offerGeoCountryCode } from '@/lib/offer-geo'
 import { PUBLISHER_SMARTLINK_KIND } from '@/lib/smartlink'
 import { ensurePublisherSmartlinkSubId } from '@/lib/smartlink-subid'
+import {
+  addServerDays,
+  getServerDateKey,
+  getServerHour,
+  serverDateStartFromKey,
+  SERVER_TIME_ZONE,
+  startOfServerDay,
+  startOfServerMonth,
+} from '@/lib/server-time'
 import dashboardStyles from '@/components/dashboard/Dashboard.module.css'
 import ServerTime from '@/components/dashboard/ServerTime'
 import { allTimeReportPreset, reportRangePresets } from '@/lib/report-date-presets'
@@ -39,7 +48,7 @@ function parseReportDate(value: string | undefined) {
 export default async function SmartlinkReportView({ id, searchParams }: SmartlinkReportViewProps) {
   const query = await searchParams
   const now = new Date()
-  const today = now.toISOString().slice(0, 10)
+  const today = getServerDateKey(now)
   const requestedFrom = firstSearchParam(query.from)
   const requestedTo = firstSearchParam(query.to)
   const parsedFrom = parseReportDate(requestedFrom)
@@ -61,11 +70,9 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
       : 'Today'
   const reportDateFilter = (() => {
     if (isAllTime) return null
-    const lt = new Date(`${endDate}T00:00:00.000Z`)
-    lt.setUTCDate(lt.getUTCDate() + 1)
     return {
-      gte: new Date(`${startDate}T00:00:00.000Z`),
-      lt,
+      gte: serverDateStartFromKey(startDate),
+      lt: serverDateStartFromKey(addServerDays(endDate, 1)),
     }
   })()
   const searchTerm = (firstSearchParam(query.q) || '').trim().toLowerCase()
@@ -77,8 +84,8 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
   if (!smartlink) notFound()
 
   const publisherSubId = await ensurePublisherSmartlinkSubId(id, smartlink.publisherSubId)
-  const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
-  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
+  const todayStart = startOfServerDay(now)
+  const monthStart = startOfServerMonth(now)
   const todayLeadsPromise = publisherSubId
     ? prisma.conversionLead.findMany({
         where: {
@@ -180,10 +187,10 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
     revenue: 0,
   }))
   for (const click of todayClicks) {
-    hourlyPerformance[click.createdAt.getUTCHours()].clicks += 1
+    hourlyPerformance[getServerHour(click.createdAt)].clicks += 1
   }
   for (const lead of todayLeads) {
-    const hour = lead.createdAt.getUTCHours()
+    const hour = getServerHour(lead.createdAt)
     hourlyPerformance[hour].conversions += 1
     hourlyPerformance[hour].revenue += Number(lead.payout ?? 0)
   }
@@ -332,24 +339,24 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
                 viewBox="0 0 480 224"
                 preserveAspectRatio="none"
                 role="img"
-                aria-label="Today's hourly clicks, conversions, and revenue trends for this Smartlink on one shared scale. Hours are UTC."
+                aria-label={`Today's hourly clicks, conversions, and revenue trends for this Smartlink on one shared scale. Hours are ${SERVER_TIME_ZONE}.`}
               >
                 <polyline points={chartPoints('revenue')} fill="none" stroke="var(--dashboard-chart-revenue)" strokeWidth="3" vectorEffect="non-scaling-stroke" />
                 <polyline points={chartPoints('clicks')} fill="none" stroke="var(--dashboard-chart-clicks)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
                 <polyline points={chartPoints('conversions')} fill="none" stroke="var(--dashboard-chart-conversions)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
                 {hourlyPerformance.map((hour, index) => (
                   <circle key={`revenue-${index}`} cx={36 + index * 19.2} cy={scaleHourly(hour.revenue)} r="3" fill="var(--dashboard-chart-revenue)">
-                    <title>{`${index}:00 UTC — Revenue: ${formatStatMoney(hour.revenue)}`}</title>
+                    <title>{`${index}:00 ${SERVER_TIME_ZONE} — Revenue: ${formatStatMoney(hour.revenue)}`}</title>
                   </circle>
                 ))}
                 {hourlyPerformance.map((hour, index) => (
                   <circle key={`clicks-${index}`} cx={36 + index * 19.2} cy={scaleHourly(hour.clicks)} r="2.5" fill="var(--dashboard-chart-clicks)">
-                    <title>{`${index}:00 UTC — Clicks: ${hour.clicks}`}</title>
+                    <title>{`${index}:00 ${SERVER_TIME_ZONE} — Clicks: ${hour.clicks}`}</title>
                   </circle>
                 ))}
                 {hourlyPerformance.map((hour, index) => (
                   <circle key={`conversions-${index}`} cx={36 + index * 19.2} cy={scaleHourly(hour.conversions)} r="2.5" fill="var(--dashboard-chart-conversions)">
-                    <title>{`${index}:00 UTC — Conversions: ${hour.conversions}`}</title>
+                    <title>{`${index}:00 ${SERVER_TIME_ZONE} — Conversions: ${hour.conversions}`}</title>
                   </circle>
                 ))}
               </svg>
