@@ -46,9 +46,10 @@
 
 .reportPostHeaderActions {
   display: flex;
-  height: 40px;
+  min-height: 48px;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 8px;
   margin: 0 -8px 20px;
   padding: 0 12px;
   box-sizing: border-box;
@@ -98,6 +99,48 @@
   margin-bottom: 12px;
 }
 
+.reportEarningsPanel {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.reportEarningsCard {
+  display: flex;
+  flex: 1 1 120px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 36px;
+  max-width: 150px;
+  border-radius: 8px;
+  padding: 6px 12px;
+}
+
+.reportEarningsCard strong {
+  color: #347744;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.reportEarningsCard small {
+  color: #68757b;
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.reportPendingEarningsCard strong {
+  color: #94651c;
+}
+
+.reportPendingEarningsCard small {
+  color: #94651c;
+}
+
 .reportPeriod {
   display: inline-block;
   border: 1px solid #d5dadd;
@@ -125,6 +168,23 @@
 }
 
 @media (max-width: 700px) {
+  .reportPostHeaderActions {
+    min-height: 60px;
+    padding-right: 6px;
+    padding-left: 6px;
+  }
+
+  .reportEarningsCard {
+    flex-basis: 0;
+    max-width: none;
+    padding-right: 6px;
+    padding-left: 6px;
+  }
+
+  .reportEarningsCard strong {
+    font-size: 13px;
+  }
+
   .publicReportMain {
     padding: 60px 8px 24px;
   }

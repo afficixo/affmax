@@ -102,7 +102,34 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
         _sum: { payout: true },
       })
     : Promise.resolve(null)
-  const [clickGroups, leads, todayClicks, todayLeads, monthRevenueResult] = await Promise.all([
+  const availableEarningsPromise = publisherSubId
+    ? prisma.conversionLead.aggregate({
+        where: {
+          userId: smartlink.ownerId,
+          sub3: publisherSubId,
+          publisherInvoiceId: null,
+          payout: { not: null },
+          OR: [{ status: { not: 'Reversed' } }, { status: null }],
+        },
+        _sum: { payout: true },
+      })
+    : Promise.resolve(null)
+  const latestPendingInvoicePromise = publisherSubId
+    ? prisma.publisherPaymentInvoice.findFirst({
+        where: { publisherId: smartlink.ownerId, status: 'PENDING' },
+        select: { id: true },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      })
+    : Promise.resolve(null)
+  const [
+    clickGroups,
+    leads,
+    todayClicks,
+    todayLeads,
+    monthRevenueResult,
+    availableEarningsResult,
+    latestPendingInvoice,
+  ] = await Promise.all([
     prisma.offerClick.groupBy({
       by: ['countryCode'],
       where: {
@@ -133,7 +160,21 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
     }),
     todayLeadsPromise,
     monthRevenuePromise,
+    availableEarningsPromise,
+    latestPendingInvoicePromise,
   ])
+  const pendingEarningsResult = latestPendingInvoice && publisherSubId
+    ? await prisma.conversionLead.aggregate({
+        where: {
+          userId: smartlink.ownerId,
+          sub3: publisherSubId,
+          publisherInvoiceId: latestPendingInvoice.id,
+          payout: { not: null },
+          OR: [{ status: { not: 'Reversed' } }, { status: null }],
+        },
+        _sum: { payout: true },
+      })
+    : null
   const hourlyPerformance = Array.from({ length: 24 }, () => ({
     clicks: 0,
     conversions: 0,
@@ -155,6 +196,8 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
     ? (todayConversions / todayClickCount) * 100
     : (todayConversions > 0 ? 100 : 0)
   const monthRevenue = Number(monthRevenueResult?._sum.payout ?? 0)
+  const availableEarnings = Number(availableEarningsResult?._sum.payout ?? 0)
+  const pendingEarnings = Number(pendingEarningsResult?._sum.payout ?? 0)
   const chartY = {
     clicks: normalizeHourlySeries(hourlyPerformance.map((hour) => hour.clicks)),
     conversions: normalizeHourlySeries(hourlyPerformance.map((hour) => hour.conversions)),
@@ -253,6 +296,24 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
         </div>
       </header>
       <div className={styles.reportPostHeaderActions}>
+        <div className={styles.reportEarningsPanel} aria-label="Smartlink earnings">
+          <div
+            className={styles.reportEarningsCard}
+            role="group"
+            aria-label={`Earnings since last invoice, this week: $${availableEarnings.toFixed(2)}`}
+          >
+            <strong>${availableEarnings.toFixed(2)}</strong>
+            <small>This week</small>
+          </div>
+          <div
+            className={`${styles.reportEarningsCard} ${styles.reportPendingEarningsCard}`}
+            role="group"
+            aria-label={`Latest pending invoice, last week: $${pendingEarnings.toFixed(2)}`}
+          >
+            <strong>${pendingEarnings.toFixed(2)}</strong>
+            <small>Last week</small>
+          </div>
+        </div>
         <SmartlinkCopyButton smartlinkId={id} smartlinkName={smartlink.name} />
       </div>
       <div className={`${dashboardStyles.dashboardGrid} ${styles.reportAnalytics}`}>
