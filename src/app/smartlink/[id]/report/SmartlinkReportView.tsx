@@ -12,6 +12,7 @@ import {
 import * as CountryFlags from 'country-flag-icons/react/1x1'
 import { prisma } from '@/lib/db/prisma'
 import { offerGeoCountryCode } from '@/lib/offer-geo'
+import { normalizeHourlySeries } from '@/lib/dashboard-chart'
 import { PUBLISHER_SMARTLINK_KIND } from '@/lib/smartlink'
 import { ensurePublisherSmartlinkSubId } from '@/lib/smartlink-subid'
 import dashboardStyles from '@/components/dashboard/Dashboard.module.css'
@@ -154,15 +155,13 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
     ? (todayConversions / todayClickCount) * 100
     : (todayConversions > 0 ? 100 : 0)
   const monthRevenue = Number(monthRevenueResult?._sum.payout ?? 0)
-  const maxHourlyValue = Math.max(
-    1,
-    ...hourlyPerformance.map((hour) => hour.clicks),
-    ...hourlyPerformance.map((hour) => hour.conversions),
-    ...hourlyPerformance.map((hour) => hour.revenue),
-  )
-  const chartY = (value: number) => 210 - (value / maxHourlyValue) * 200
+  const chartY = {
+    clicks: normalizeHourlySeries(hourlyPerformance.map((hour) => hour.clicks)),
+    conversions: normalizeHourlySeries(hourlyPerformance.map((hour) => hour.conversions)),
+    revenue: normalizeHourlySeries(hourlyPerformance.map((hour) => hour.revenue)),
+  }
   const chartPoints = (key: 'clicks' | 'conversions' | 'revenue') => hourlyPerformance
-    .map((hour, index) => `${36 + index * 19.2},${chartY(hour[key])}`)
+    .map((_, index) => `${36 + index * 19.2},${chartY[key][index]}`)
     .join(' ')
   const offerIds = [...new Set(leads.map((lead) => lead.offerId).filter((offerId): offerId is string => Boolean(offerId)))]
   const offers = offerIds.length
@@ -259,9 +258,10 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
       <div className={`${dashboardStyles.dashboardGrid} ${styles.reportAnalytics}`}>
         <section className={`${dashboardStyles.panel} ${dashboardStyles.performancePanel}`}>
           <h2><span className={dashboardStyles.titleIcon}>ϟ</span> TODAY PERFORMANCE</h2>
+          <p className={dashboardStyles.chartScaleNote}>Each line is scaled to its own peak. Hover a point to see actual values (UTC).</p>
           <div className={dashboardStyles.chartWrap}>
             <div className={dashboardStyles.yLabels}>
-              {['1.0', '0.9', '0.8', '0.7', '0.6', '0.5', '0.4', '0.3', '0.2', '0.1', '0'].map((label) => (
+              {['100%', '90%', '80%', '70%', '60%', '50%', '40%', '30%', '20%', '10%', '0%'].map((label) => (
                 <span key={label}>{label}</span>
               ))}
             </div>
@@ -271,19 +271,25 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
                 viewBox="0 0 480 224"
                 preserveAspectRatio="none"
                 role="img"
-                aria-label="Today's hourly clicks, conversions, and revenue for this Smartlink"
+                aria-label="Today's hourly clicks, conversions, and revenue trends for this Smartlink, each scaled independently to its peak. Hours are UTC."
               >
-                <polyline points={chartPoints('revenue')} fill="none" stroke="#3d464d" strokeWidth="3" vectorEffect="non-scaling-stroke" />
-                <polyline points={chartPoints('clicks')} fill="none" stroke="#3498db" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-                <polyline points={chartPoints('conversions')} fill="none" stroke="#60ed32" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+                <polyline points={chartPoints('revenue')} fill="none" stroke="var(--dashboard-chart-revenue)" strokeWidth="3" vectorEffect="non-scaling-stroke" />
+                <polyline points={chartPoints('clicks')} fill="none" stroke="var(--dashboard-chart-clicks)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+                <polyline points={chartPoints('conversions')} fill="none" stroke="var(--dashboard-chart-conversions)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
                 {hourlyPerformance.map((hour, index) => (
-                  <circle key={`revenue-${index}`} cx={36 + index * 19.2} cy={chartY(hour.revenue)} r="3" fill="#3d464d" />
+                  <circle key={`revenue-${index}`} cx={36 + index * 19.2} cy={chartY.revenue[index]} r="3" fill="var(--dashboard-chart-revenue)">
+                    <title>{`${index}:00 UTC — Revenue: ${formatStatMoney(hour.revenue)}`}</title>
+                  </circle>
                 ))}
                 {hourlyPerformance.map((hour, index) => (
-                  <circle key={`clicks-${index}`} cx={36 + index * 19.2} cy={chartY(hour.clicks)} r="2.5" fill="#3498db" />
+                  <circle key={`clicks-${index}`} cx={36 + index * 19.2} cy={chartY.clicks[index]} r="2.5" fill="var(--dashboard-chart-clicks)">
+                    <title>{`${index}:00 UTC — Clicks: ${hour.clicks}`}</title>
+                  </circle>
                 ))}
                 {hourlyPerformance.map((hour, index) => (
-                  <circle key={`conversions-${index}`} cx={36 + index * 19.2} cy={chartY(hour.conversions)} r="2.5" fill="#60ed32" />
+                  <circle key={`conversions-${index}`} cx={36 + index * 19.2} cy={chartY.conversions[index]} r="2.5" fill="var(--dashboard-chart-conversions)">
+                    <title>{`${index}:00 UTC — Conversions: ${hour.conversions}`}</title>
+                  </circle>
                 ))}
               </svg>
               <div className={dashboardStyles.xLabels}>
