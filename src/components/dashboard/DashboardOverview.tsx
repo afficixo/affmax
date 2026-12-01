@@ -4306,7 +4306,18 @@ export default function DashboardOverview() {
           if (pathname !== '/campaigns/browse') router.push('/campaigns/browse')
         }}>
           <button type="submit" className={styles.searchButton} aria-label="Search offers"><i className="fa fa-search" aria-hidden="true" /></button>
-          <input name="qcmp" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search offers" placeholder="Search offers..." />
+          <input
+            name="qcmp"
+            value={search}
+            onChange={(event) => {
+              const nextSearch = event.target.value
+              setSearch(nextSearch)
+              setCampaignSearch(nextSearch)
+              setCampaignPage(1)
+            }}
+            aria-label="Search offers"
+            placeholder="Search offers..."
+          />
         </form>
         <div className={styles.updates}>
           <span className={styles.updatesLabel}>Updates:</span>{' '}
