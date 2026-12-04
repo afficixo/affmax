@@ -1,12 +1,25 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { getConnectionUrls, normalizeConnectionUrl } = require('../scripts/setup-db-replication')
+const {
+  getConnectionUrls,
+  getReplicationConnectionUrl,
+  normalizeConnectionUrl,
+} = require('../scripts/setup-db-replication')
 
 test('normalizes a Neon pooler URL to its direct endpoint', () => {
   assert.equal(
     normalizeConnectionUrl('postgresql://user:pass@ep-test-pooler.region.aws.neon.tech/app?sslmode=require', 'DATABASE_URL'),
     'postgresql://user:pass@ep-test.region.aws.neon.tech/app?sslmode=require',
   )
+})
+
+test('removes the Prisma schema parameter from the replication connection URL', () => {
+  const url = new URL(getReplicationConnectionUrl(
+    'postgresql://user:pass@db:5432/leadsyner?schema=public&sslmode=require',
+  ))
+
+  assert.equal(url.searchParams.has('schema'), false)
+  assert.equal(url.searchParams.get('sslmode'), 'require')
 })
 
 test('requires a separate backup database URL', () => {

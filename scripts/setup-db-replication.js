@@ -34,6 +34,12 @@ function normalizeConnectionUrl(value, name) {
   return url.toString()
 }
 
+function getReplicationConnectionUrl(value) {
+  const url = new URL(value)
+  url.searchParams.delete('schema')
+  return url.toString()
+}
+
 function getConnectionUrls(env = process.env) {
   const primaryUrl = env.DIRECT_DATABASE_URL || env.DATABASE_URL
   if (!primaryUrl) {
@@ -123,7 +129,7 @@ async function ensurePublication(client) {
 async function createSubscription(client, replicationUrl) {
   return client.query(`
     CREATE SUBSCRIPTION ${subscriptionName}
-    CONNECTION '${replicationUrl.replace(/'/g, "''")}'
+    CONNECTION '${getReplicationConnectionUrl(replicationUrl).replace(/'/g, "''")}'
     PUBLICATION ${publicationName}
     WITH (copy_data = true, create_slot = true, enabled = true)
   `)
@@ -218,4 +224,10 @@ if (require.main === module) {
   })
 }
 
-module.exports = { getConnectionUrls, normalizeConnectionUrl, pauseReplication, setupReplication }
+module.exports = {
+  getConnectionUrls,
+  getReplicationConnectionUrl,
+  normalizeConnectionUrl,
+  pauseReplication,
+  setupReplication,
+}
