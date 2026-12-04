@@ -2,6 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const {
   getConnectionUrls,
+  enableAndRefreshSubscription,
   getReplicationConnectionUrl,
   normalizeConnectionUrl,
 } = require('../scripts/setup-db-replication')
@@ -20,6 +21,18 @@ test('removes the Prisma schema parameter from the replication connection URL', 
 
   assert.equal(url.searchParams.has('schema'), false)
   assert.equal(url.searchParams.get('sslmode'), 'require')
+})
+
+test('enables a paused subscription before refreshing its publication', async () => {
+  const queries = []
+  await enableAndRefreshSubscription({
+    query: async (sql) => {
+      queries.push(sql)
+    },
+  })
+
+  assert.match(queries[0], /ALTER SUBSCRIPTION .* ENABLE/)
+  assert.match(queries[1], /ALTER SUBSCRIPTION .* REFRESH PUBLICATION/)
 })
 
 test('requires a separate backup database URL', () => {

@@ -143,6 +143,11 @@ async function getSubscription(client) {
   return result.rows[0]
 }
 
+async function enableAndRefreshSubscription(client) {
+  await client.query(`ALTER SUBSCRIPTION ${subscriptionName} ENABLE`)
+  await client.query(`ALTER SUBSCRIPTION ${subscriptionName} REFRESH PUBLICATION WITH (copy_data = true)`)
+}
+
 async function pauseReplication() {
   const { backupUrl } = getConnectionUrls()
   const backup = new Client({ connectionString: backupUrl, application_name: 'affmax-replication-setup' })
@@ -191,8 +196,7 @@ async function setupReplication() {
       console.log('Synchronizing the backup database schema...')
       runPrisma(['db', 'push', '--accept-data-loss', '--skip-generate'], backupUrl)
       await ensureMigrationsTable(primary, backup)
-      await backup.query(`ALTER SUBSCRIPTION ${subscriptionName} REFRESH PUBLICATION WITH (copy_data = true)`)
-      await backup.query(`ALTER SUBSCRIPTION ${subscriptionName} ENABLE`)
+      await enableAndRefreshSubscription(backup)
       console.log('Backup schema is synchronized and logical replication is enabled.')
       return
     }
@@ -226,6 +230,7 @@ if (require.main === module) {
 
 module.exports = {
   getConnectionUrls,
+  enableAndRefreshSubscription,
   getReplicationConnectionUrl,
   normalizeConnectionUrl,
   pauseReplication,
