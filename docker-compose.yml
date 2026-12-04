@@ -14,9 +14,9 @@ services:
       NODE_ENV: production
       PORT: "3000"
       HOSTNAME: 0.0.0.0
-      DATABASE_URL: postgresql://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_64_POSTGRES}@db:5432/leadsyner?schema=public
-      DIRECT_DATABASE_URL: postgresql://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_64_POSTGRES}@db:5432/leadsyner?schema=public
-      BACKUP_DATABASE_URL: postgresql://${SERVICE_USER_BACKUP}:${SERVICE_PASSWORD_64_BACKUP}@backup-db:5432/leadsyner_backup?schema=public
+      DATABASE_URL: postgresql://${SERVICE_USER_POSTGRES}:${POSTGRES_PASSWORD:-${SERVICE_PASSWORD_64_POSTGRES}}@db:5432/leadsyner?schema=public
+      DIRECT_DATABASE_URL: postgresql://${SERVICE_USER_POSTGRES}:${POSTGRES_PASSWORD:-${SERVICE_PASSWORD_64_POSTGRES}}@db:5432/leadsyner?schema=public
+      BACKUP_DATABASE_URL: postgresql://${SERVICE_USER_BACKUP}:${BACKUP_POSTGRES_PASSWORD:-${SERVICE_PASSWORD_64_BACKUP}}@backup-db:5432/leadsyner_backup?schema=public
       JWT_SECRET: ${SERVICE_PASSWORD_64_JWT}
       JWT_EXPIRY: ${JWT_EXPIRY:-2592000}
       MANAGER_USERNAME: ${MANAGER_USERNAME:?Set MANAGER_USERNAME in Coolify}
@@ -58,7 +58,7 @@ services:
     environment:
       POSTGRES_DB: leadsyner
       POSTGRES_USER: ${SERVICE_USER_POSTGRES}
-      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_64_POSTGRES}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-${SERVICE_PASSWORD_64_POSTGRES}}
     volumes:
       - postgres_data:/var/lib/postgresql
     healthcheck:
@@ -74,7 +74,7 @@ services:
     environment:
       POSTGRES_DB: leadsyner_backup
       POSTGRES_USER: ${SERVICE_USER_BACKUP}
-      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_64_BACKUP}
+      POSTGRES_PASSWORD: ${BACKUP_POSTGRES_PASSWORD:-${SERVICE_PASSWORD_64_BACKUP}}
     volumes:
       - postgres_backup_data:/var/lib/postgresql
     healthcheck:

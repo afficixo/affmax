@@ -39,7 +39,7 @@ The repository includes a Docker Compose deployment for Coolify. It builds the N
 
 1. In Coolify, add this Git repository as a resource and select **Docker Compose** as the build strategy.
 2. Set the base directory to the repository root and the Compose file to `docker-compose.yml`.
-3. Set `MANAGER_USERNAME` and `MANAGER_PASSWORD` in the resource's environment variables. Coolify generates separate credentials for both PostgreSQL databases and the JWT secret automatically.
+3. Set `MANAGER_USERNAME` and `MANAGER_PASSWORD` in the resource's environment variables. Leave `POSTGRES_PASSWORD` and `BACKUP_POSTGRES_PASSWORD` blank for Coolify to generate separate database passwords automatically. `JWT_SECRET` is generated automatically too.
 4. Add a domain for the `app` service on port `3000`, then set `APP_URL` and `NEXT_PUBLIC_APP_URL` to that public HTTPS URL. If using a separate tracking domain, also set `TRACKING_DOMAIN` and `NEXT_PUBLIC_TRACKING_DOMAIN`.
 5. Add any required integration values in Coolify (for example, Google OAuth, Cloudflare Turnstile, Intercom, or Affmine), then deploy.
 
