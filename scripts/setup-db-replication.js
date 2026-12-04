@@ -46,7 +46,7 @@ function getConnectionUrls(env = process.env) {
   const primary = new URL(normalizeConnectionUrl(primaryUrl, 'Primary database URL'))
   const backup = new URL(normalizeConnectionUrl(env.BACKUP_DATABASE_URL, 'BACKUP_DATABASE_URL'))
   if (primary.hostname === backup.hostname) {
-    throw new Error('The backup database must use a separate database host or Neon project.')
+    throw new Error('The backup database must use a separate database host.')
   }
 
   return {
@@ -69,15 +69,39 @@ function runPrisma(args, databaseUrl) {
   }
 }
 
-async function hasUserTables(client) {
+async function hasUserRows(client) {
   const result = await client.query(`
-    SELECT EXISTS (
-      SELECT 1
-      FROM pg_catalog.pg_tables
-      WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
-    ) AS has_tables
+    SELECT schemaname, tablename
+    FROM pg_catalog.pg_tables
+    WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
   `)
-  return result.rows[0].has_tables
+
+  for (const { schemaname, tablename } of result.rows) {
+    const table = `"${schemaname.replace(/"/g, '""')}"."${tablename.replace(/"/g, '""')}"`
+    const rows = await client.query(`SELECT EXISTS (SELECT 1 FROM ${table} LIMIT 1) AS has_rows`)
+    if (rows.rows[0].has_rows) return true
+  }
+
+  return false
+}
+
+async function ensureMigrationsTable(primary, backup) {
+  const result = await primary.query("SELECT to_regclass('public._prisma_migrations') IS NOT NULL AS table_exists")
+  if (!result.rows[0].table_exists) return
+
+  await backup.query(`
+    CREATE TABLE IF NOT EXISTS public."_prisma_migrations" (
+      "id" VARCHAR(36) NOT NULL,
+      "checksum" VARCHAR(64) NOT NULL,
+      "finished_at" TIMESTAMPTZ,
+      "migration_name" VARCHAR(255) NOT NULL,
+      "logs" TEXT,
+      "rolled_back_at" TIMESTAMPTZ,
+      "started_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
+      "applied_steps_count" INTEGER NOT NULL DEFAULT 0,
+      CONSTRAINT "_prisma_migrations_pkey" PRIMARY KEY ("id")
+    )
+  `)
 }
 
 async function ensurePublication(client) {
@@ -97,21 +121,36 @@ async function ensurePublication(client) {
 }
 
 async function createSubscription(client, replicationUrl) {
-  const existing = await client.query(
-    'SELECT subenabled FROM pg_catalog.pg_subscription WHERE subname = $1',
-    [subscriptionName],
-  )
-  if (existing.rowCount > 0) {
-    throw new Error(`Subscription "${subscriptionName}" already exists; refusing to replace it.`)
-  }
-
-  const connectionString = replicationUrl.replace(/'/g, "''")
-  await client.query(`
+  return client.query(`
     CREATE SUBSCRIPTION ${subscriptionName}
-    CONNECTION '${connectionString}'
+    CONNECTION '${replicationUrl.replace(/'/g, "''")}'
     PUBLICATION ${publicationName}
     WITH (copy_data = true, create_slot = true, enabled = true)
   `)
+}
+
+async function getSubscription(client) {
+  const result = await client.query(
+    'SELECT subenabled, subconninfo FROM pg_catalog.pg_subscription WHERE subname = $1',
+    [subscriptionName],
+  )
+  return result.rows[0]
+}
+
+async function pauseReplication() {
+  const { backupUrl } = getConnectionUrls()
+  const backup = new Client({ connectionString: backupUrl, application_name: 'affmax-replication-setup' })
+
+  try {
+    await backup.connect()
+    const subscription = await getSubscription(backup)
+    if (subscription?.subenabled) {
+      await backup.query(`ALTER SUBSCRIPTION ${subscriptionName} DISABLE`)
+      console.log('Paused PostgreSQL backup replication for database migrations.')
+    }
+  } finally {
+    await backup.end()
+  }
 }
 
 async function setupReplication() {
@@ -125,20 +164,44 @@ async function setupReplication() {
 
     const walLevel = await primary.query('SHOW wal_level')
     if (walLevel.rows[0].wal_level !== 'logical') {
-      throw new Error('Enable logical replication for the primary Neon project first; this restarts its computes.')
+      throw new Error('The primary PostgreSQL server must have wal_level=logical enabled.')
     }
 
-    if (await hasUserTables(backup)) {
-      throw new Error('The backup database must be empty before setup; existing user tables were found.')
+    await ensurePublication(primary)
+
+    const subscription = await getSubscription(backup)
+    if (subscription) {
+      const currentPrimary = new URL(primaryUrl)
+      const subscriptionPrimary = new URL(subscription.subconninfo)
+      if (subscriptionPrimary.hostname !== currentPrimary.hostname
+        || subscriptionPrimary.pathname !== currentPrimary.pathname) {
+        throw new Error(`Subscription "${subscriptionName}" points to a different primary database.`)
+      }
+
+      if (subscription.subenabled) {
+        await backup.query(`ALTER SUBSCRIPTION ${subscriptionName} DISABLE`)
+      }
+
+      console.log('Synchronizing the backup database schema...')
+      runPrisma(['db', 'push', '--accept-data-loss', '--skip-generate'], backupUrl)
+      await ensureMigrationsTable(primary, backup)
+      await backup.query(`ALTER SUBSCRIPTION ${subscriptionName} REFRESH PUBLICATION WITH (copy_data = true)`)
+      await backup.query(`ALTER SUBSCRIPTION ${subscriptionName} ENABLE`)
+      console.log('Backup schema is synchronized and logical replication is enabled.')
+      return
+    }
+
+    if (await hasUserRows(backup)) {
+      throw new Error('The backup database contains data but has no replication subscription; refusing to overwrite it.')
     }
 
     console.log('Preparing the backup database schema...')
-    runPrisma(['db', 'push', '--skip-generate'], backupUrl)
+    runPrisma(['db', 'push', '--accept-data-loss', '--skip-generate'], backupUrl)
     for (const file of schemaSqlFiles) {
       runPrisma(['db', 'execute', '--file', file, '--schema', 'prisma/schema.prisma'], backupUrl)
     }
 
-    await ensurePublication(primary)
+    await ensureMigrationsTable(primary, backup)
     await createSubscription(backup, primaryUrl)
     console.log('Replication is configured. Initial data copy and continuous row replication are running.')
   } finally {
@@ -148,10 +211,11 @@ async function setupReplication() {
 
 if (require.main === module) {
   loadEnvConfig(process.cwd())
-  setupReplication().catch((error) => {
-    console.error(`Database replication setup failed: ${error.message}`)
+  const action = process.argv[2] === '--pause' ? pauseReplication : setupReplication
+  action().catch((error) => {
+    console.error(`Database replication ${action === pauseReplication ? 'pause' : 'setup'} failed: ${error.message}`)
     process.exitCode = 1
   })
 }
 
-module.exports = { getConnectionUrls, normalizeConnectionUrl }
+module.exports = { getConnectionUrls, normalizeConnectionUrl, pauseReplication, setupReplication }

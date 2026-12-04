@@ -11,6 +11,7 @@
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:replica:setup": "node scripts/setup-db-replication.js",
+    "db:coolify:prepare": "prisma db execute --file scripts/ensure-marketplace-offer-mapping.sql --schema prisma/schema.prisma && prisma db execute --file scripts/drop-unused-tables.sql --schema prisma/schema.prisma",
     "geo:backfill": "tsx scripts/backfill-geo.ts",
     "test:geo": "tsx --test tests/ip2location.test.ts tests/offer-geo.test.ts",
     "db:migrate:deploy": "node scripts/migrate-deploy-retry.js",

@@ -1,0 +1,90 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_INTERCOM_APP_ID: ${NEXT_PUBLIC_INTERCOM_APP_ID:-}
+        NEXT_PUBLIC_TRACKING_DOMAIN: ${NEXT_PUBLIC_TRACKING_DOMAIN:-}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-}
+        NEXT_PUBLIC_CLOUDFLARE_TURNSTILE_SITE_KEY: ${NEXT_PUBLIC_CLOUDFLARE_TURNSTILE_SITE_KEY:-}
+    expose:
+      - "3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+      DATABASE_URL: postgresql://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_64_POSTGRES}@db:5432/leadsyner?schema=public
+      DIRECT_DATABASE_URL: postgresql://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_64_POSTGRES}@db:5432/leadsyner?schema=public
+      BACKUP_DATABASE_URL: postgresql://${SERVICE_USER_BACKUP}:${SERVICE_PASSWORD_64_BACKUP}@backup-db:5432/leadsyner_backup?schema=public
+      JWT_SECRET: ${SERVICE_PASSWORD_64_JWT}
+      JWT_EXPIRY: ${JWT_EXPIRY:-2592000}
+      MANAGER_USERNAME: ${MANAGER_USERNAME:?Set MANAGER_USERNAME in Coolify}
+      MANAGER_PASSWORD: ${MANAGER_PASSWORD:?Set MANAGER_PASSWORD in Coolify}
+      NEXT_PUBLIC_INTERCOM_APP_ID: ${NEXT_PUBLIC_INTERCOM_APP_ID:-}
+      INTERCOM_IDENTITY_SECRET: ${INTERCOM_IDENTITY_SECRET:-}
+      TRACKING_DOMAIN: ${TRACKING_DOMAIN:-}
+      NEXT_PUBLIC_TRACKING_DOMAIN: ${NEXT_PUBLIC_TRACKING_DOMAIN:-}
+      APP_URL: ${APP_URL:-}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-}
+      IP2LOCATION_API_KEYS: ${IP2LOCATION_API_KEYS:-}
+      AFFMINE_AFF_ID: ${AFFMINE_AFF_ID:-}
+      AFFMINE_API_KEY: ${AFFMINE_API_KEY:-}
+      NEXT_PUBLIC_CLOUDFLARE_TURNSTILE_SITE_KEY: ${NEXT_PUBLIC_CLOUDFLARE_TURNSTILE_SITE_KEY:-}
+      CLOUDFLARE_TURNSTILE_SECRET_KEY: ${CLOUDFLARE_TURNSTILE_SECRET_KEY:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      backup-db:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - require('node:http').get('http://127.0.0.1:3000/',r=>process.exit(r.statusCode<500?0:1)).on('error',()=>process.exit(1))
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+
+  db:
+    image: postgres:19-alpine
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_wal_senders=10", "-c", "max_replication_slots=10"]
+    environment:
+      POSTGRES_DB: leadsyner
+      POSTGRES_USER: ${SERVICE_USER_POSTGRES}
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_64_POSTGRES}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  backup-db:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_DB: leadsyner_backup
+      POSTGRES_USER: ${SERVICE_USER_BACKUP}
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_64_BACKUP}
+    volumes:
+      - postgres_backup_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  postgres_backup_data:

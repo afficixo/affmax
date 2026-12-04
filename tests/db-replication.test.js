@@ -35,3 +35,13 @@ test('uses the direct primary URL when provided', () => {
 
   assert.equal(new URL(urls.primaryUrl).hostname, 'ep-test.region.aws.neon.tech')
 })
+
+test('supports separate primary and backup services on the same Compose network', () => {
+  const urls = getConnectionUrls({
+    DATABASE_URL: 'postgresql://primary:secret@db:5432/leadsyner',
+    BACKUP_DATABASE_URL: 'postgresql://backup:secret@backup-db:5432/leadsyner_backup',
+  })
+
+  assert.equal(new URL(urls.primaryUrl).hostname, 'db')
+  assert.equal(new URL(urls.backupUrl).hostname, 'backup-db')
+})
