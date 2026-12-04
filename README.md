@@ -45,6 +45,14 @@ The repository includes a Docker Compose deployment for Coolify. It builds the N
 
 On startup, the app pauses an existing replica, applies pending Prisma migrations to the primary, synchronizes the replica schema, and enables logical replication before serving requests. Keep both `postgres_data` and `postgres_backup_data` volumes when redeploying; deleting either volume permanently deletes that database.
 
+If an existing deployment is blocked by Prisma error `P3009` for migration `20261111143000_publisher_number_and_approval_notices`, first confirm that migration left no partial changes, then run this once in the app container with its production database environment:
+
+```bash
+npx prisma migrate resolve --rolled-back 20261111143000_publisher_number_and_approval_notices
+```
+
+Then redeploy so Prisma applies the new offer-application table migrations and retries the failed migration. Do not mark the failed migration as applied.
+
 PostgreSQL 18 and later use `/var/lib/postgresql` as the persistent data mount. Changing to a different PostgreSQL major version later requires a database upgrade; do not just change the image tag on volumes containing data.
 
 The app uses the primary database for normal requests. The backup receives replicated rows but is not used for reads or automatic failover. Because both databases are on the same VPS, this replica does not protect against VPS loss; configure separate off-site backups as well. PostgreSQL logical replication does not copy DDL or sequence state, so the deployment synchronizes schema changes but does not automatically promote the backup.
