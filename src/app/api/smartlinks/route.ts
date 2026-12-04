@@ -65,7 +65,14 @@ async function createPublisherSmartlink(name: string, ownerId: string) {
           isPublished: true,
           ownerId,
         },
-        select: { id: true, name: true, createdAt: true, publisherSubId: true },
+        select: {
+          id: true,
+          name: true,
+          createdAt: true,
+          publisherSubId: true,
+          geoReportCode: true,
+          clickReportCode: true,
+        },
       })
     } catch (error) {
       const isPublisherSubIdCollision = error instanceof Prisma.PrismaClientKnownRequestError
@@ -91,7 +98,15 @@ export async function GET(request: Request) {
         kind: PUBLISHER_SMARTLINK_KIND,
         isPublished: true,
       },
-      select: { id: true, name: true, createdAt: true, publisherSubId: true },
+      select: {
+        id: true,
+        name: true,
+        createdAt: true,
+        publisherSubId: true,
+        geoReportCode: true,
+        clickReportCode: true,
+        fields: true,
+      },
       orderBy: { createdAt: 'desc' },
     })
     const linksWithSubIds = await Promise.all(links.map(async (link) => {
@@ -100,7 +115,8 @@ export async function GET(request: Request) {
     }))
     const validLinks = linksWithSubIds.filter((link) => link !== null)
     const subIds = validLinks.map((link) => link.publisherSubId)
-    const [availableEarnings, latestPendingInvoice] = await Promise.all([
+    const smartlinkIds = validLinks.map((link) => link.id)
+    const [availableEarnings, latestPendingInvoice, usAllTimeClicks] = await Promise.all([
       subIds.length
         ? prisma.conversionLead.groupBy({
             by: ['sub3'],
@@ -124,6 +140,16 @@ export async function GET(request: Request) {
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           })
         : Promise.resolve(null),
+      smartlinkIds.length
+        ? prisma.offerClick.findMany({
+            where: {
+              smartlinkId: { in: smartlinkIds },
+              countryCode: 'US',
+              isUnique: true,
+            },
+            select: { smartlinkId: true, createdAt: true },
+          })
+        : Promise.resolve([]),
     ])
     const pendingEarnings = latestPendingInvoice
       ? await prisma.conversionLead.groupBy({
@@ -145,12 +171,33 @@ export async function GET(request: Request) {
     )
     const availableEarningsBySubId = earningsBySubId(availableEarnings)
     const pendingEarningsBySubId = earningsBySubId(pendingEarnings)
+    const resetAtBySmartlinkId = new Map(validLinks.map((link) => {
+      const fields = link.fields && typeof link.fields === 'object' && !Array.isArray(link.fields)
+        ? link.fields as Record<string, unknown>
+        : {}
+      const resetValue = typeof fields.clickReportResetAt === 'string'
+        ? fields.clickReportResetAt
+        : ''
+      const resetDate = resetValue ? new Date(resetValue) : null
+      return [link.id, resetDate && !Number.isNaN(resetDate.getTime()) ? resetDate : null] as const
+    }))
+    const usAllTimeClicksBySmartlinkId = new Map(validLinks.map((link) => [link.id, 0]))
+    for (const row of usAllTimeClicks) {
+      if (!row.smartlinkId) continue
+      const resetDate = resetAtBySmartlinkId.get(row.smartlinkId)
+      if (resetDate && row.createdAt < resetDate) continue
+      usAllTimeClicksBySmartlinkId.set(
+        row.smartlinkId,
+        (usAllTimeClicksBySmartlinkId.get(row.smartlinkId) ?? 0) + 1,
+      )
+    }
 
     return NextResponse.json({
       links: validLinks.map((link) => ({
         ...link,
         earningsSinceLastInvoice: availableEarningsBySubId.get(link.publisherSubId) ?? 0,
         pendingEarnings: pendingEarningsBySubId.get(link.publisherSubId) ?? 0,
+        usAllTimeClicks: usAllTimeClicksBySmartlinkId.get(link.id) ?? 0,
       })),
       availableOfferIds: offerSettings.availableOfferIds,
       offerIds: offerSettings.offerIds,
@@ -216,7 +263,14 @@ export async function POST(request: Request) {
     }
 
     const link = await createPublisherSmartlink(name, auth.user.id)
-    return NextResponse.json({ link: { ...link, earningsSinceLastInvoice: 0, pendingEarnings: 0 } }, {
+    return NextResponse.json({
+      link: {
+        ...link,
+        earningsSinceLastInvoice: 0,
+        pendingEarnings: 0,
+        usAllTimeClicks: 0,
+      },
+    }, {
       status: 201,
       headers: { ...getCorsHeaders(auth.origin), 'Cache-Control': 'no-store' },
     })

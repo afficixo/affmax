@@ -92,6 +92,8 @@ model IncentiveTool {
   id               String   @id
   kind             String
   publisherSubId   String?  @unique
+  geoReportCode    String   @unique @default(dbgenerated("replace(gen_random_uuid()::text, '-'::text, ''::text)"))
+  clickReportCode  String   @unique @default(dbgenerated("replace(gen_random_uuid()::text, '-'::text, ''::text)"))
   name             String
   fields           Json
   toggles          Json

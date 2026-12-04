@@ -481,8 +481,11 @@ type PublisherSmartlinkRecord = {
   name: string
   createdAt: string
   publisherSubId: string
+  geoReportCode: string
+  clickReportCode: string
   earningsSinceLastInvoice: number
   pendingEarnings: number
+  usAllTimeClicks: number
 }
 
 /** Dashboard topbar ticker strings */
@@ -1393,8 +1396,19 @@ export default function DashboardOverview() {
   const [publisherSmartlinks, setPublisherSmartlinks] = useState<PublisherSmartlinkRecord[]>([])
   const [publisherSmartlinksLoading, setPublisherSmartlinksLoading] = useState(false)
   const [publisherSmartlinkSearch, setPublisherSmartlinkSearch] = useState('')
+  const [publisherSmartlinkSort, setPublisherSmartlinkSort] = useState<'default' | 'usClicks' | 'thisWeek' | 'lastWeek'>('default')
+  const [selectedPublisherSmartlinkIds, setSelectedPublisherSmartlinkIds] = useState<string[]>([])
+  const [bulkResettingPublisherSmartlinks, setBulkResettingPublisherSmartlinks] = useState(false)
+  const [bulkRemovingPublisherSmartlinks, setBulkRemovingPublisherSmartlinks] = useState(false)
+  const [publisherSmartlinkResetRequest, setPublisherSmartlinkResetRequest] = useState<{
+    links: PublisherSmartlinkRecord[]
+    scope: 'single' | 'bulk'
+  } | null>(null)
   const [publisherSmartlinkName, setPublisherSmartlinkName] = useState('')
-  const [publisherSmartlinkToRemove, setPublisherSmartlinkToRemove] = useState<PublisherSmartlinkRecord | null>(null)
+  const [publisherSmartlinkRemoveRequest, setPublisherSmartlinkRemoveRequest] = useState<{
+    links: PublisherSmartlinkRecord[]
+    scope: 'single' | 'bulk'
+  } | null>(null)
   const [publisherSmartlinkCreating, setPublisherSmartlinkCreating] = useState(false)
   const [publisherSmartlinkError, setPublisherSmartlinkError] = useState('')
   const [publisherSmartlinkAvailableOfferIds, setPublisherSmartlinkAvailableOfferIds] = useState<string[]>([])
@@ -1425,15 +1439,21 @@ export default function DashboardOverview() {
   const publisherSmartlinkSelectAllRef = useRef<HTMLInputElement>(null)
   const [copiedPublisherSmartlinkId, setCopiedPublisherSmartlinkId] = useState<string | null>(null)
   const [copiedPublisherSmartlinkReportId, setCopiedPublisherSmartlinkReportId] = useState<string | null>(null)
+  const [copiedPublisherSmartlinkClickReportId, setCopiedPublisherSmartlinkClickReportId] = useState<string | null>(null)
   const [openPublisherSmartlinkActionsId, setOpenPublisherSmartlinkActionsId] = useState<string | null>(null)
   const [editingPublisherSmartlinkId, setEditingPublisherSmartlinkId] = useState<string | null>(null)
   const [publisherSmartlinkEditName, setPublisherSmartlinkEditName] = useState('')
   const [savingPublisherSmartlinkId, setSavingPublisherSmartlinkId] = useState<string | null>(null)
   const [deletingPublisherSmartlinkId, setDeletingPublisherSmartlinkId] = useState<string | null>(null)
+  const [resettingPublisherSmartlinkId, setResettingPublisherSmartlinkId] = useState<string | null>(null)
+  const publisherSmartlinkResetDialogRef = useRef<HTMLElement>(null)
+  const publisherSmartlinkResetCancelRef = useRef<HTMLButtonElement>(null)
+  const publisherSmartlinkResetTriggerRef = useRef<HTMLButtonElement | null>(null)
   const publisherSmartlinkRemoveDialogRef = useRef<HTMLElement>(null)
   const publisherSmartlinkRemoveCancelRef = useRef<HTMLButtonElement>(null)
   const publisherSmartlinkRemoveTriggerRef = useRef<HTMLButtonElement | null>(null)
   const deletingPublisherSmartlinkRef = useRef(false)
+  const bulkRemovingPublisherSmartlinksRef = useRef(false)
   const [isSigningOut, setIsSigningOut] = useState(false)
   const [error, setError] = useState('')
   const [userName, setUserName] = useState('')
@@ -1983,14 +2003,16 @@ export default function DashboardOverview() {
   }, [openPublisherSmartlinkActionsId])
 
   useEffect(() => {
-    if (!publisherSmartlinkToRemove) return
+    if (!publisherSmartlinkRemoveRequest) return
 
     const previousOverflow = document.body.style.overflow
     const previouslyFocusedElement = document.activeElement
     const removeTrigger = publisherSmartlinkRemoveTriggerRef.current
     const handleKeyboard = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        if (!deletingPublisherSmartlinkRef.current) setPublisherSmartlinkToRemove(null)
+        if (!deletingPublisherSmartlinkRef.current && !bulkRemovingPublisherSmartlinksRef.current) {
+          setPublisherSmartlinkRemoveRequest(null)
+        }
         return
       }
       if (event.key !== 'Tab') return
@@ -2026,7 +2048,54 @@ export default function DashboardOverview() {
         document.querySelector<HTMLButtonElement>('[data-publisher-smartlink-menu] button[aria-haspopup="menu"]')?.focus()
       }
     }
-  }, [publisherSmartlinkToRemove])
+  }, [publisherSmartlinkRemoveRequest])
+
+  useEffect(() => {
+    if (!publisherSmartlinkResetRequest) return
+
+    const previousOverflow = document.body.style.overflow
+    const previouslyFocusedElement = document.activeElement
+    const resetTrigger = publisherSmartlinkResetTriggerRef.current
+    const selectAllFallback = publisherSmartlinkSelectAllRef.current
+    const handleKeyboard = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setPublisherSmartlinkResetRequest(null)
+        return
+      }
+      if (event.key !== 'Tab') return
+
+      const buttons = publisherSmartlinkResetDialogRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
+      if (!buttons?.length) return
+      const firstButton = buttons[0]
+      const lastButton = buttons[buttons.length - 1]
+      if (event.shiftKey && (document.activeElement === firstButton || !publisherSmartlinkResetDialogRef.current?.contains(document.activeElement))) {
+        event.preventDefault()
+        lastButton.focus()
+      } else if (!event.shiftKey && (document.activeElement === lastButton || !publisherSmartlinkResetDialogRef.current?.contains(document.activeElement))) {
+        event.preventDefault()
+        firstButton.focus()
+      }
+    }
+
+    document.body.style.overflow = 'hidden'
+    document.addEventListener('keydown', handleKeyboard)
+    publisherSmartlinkResetCancelRef.current?.focus()
+    return () => {
+      document.body.style.overflow = previousOverflow
+      document.removeEventListener('keydown', handleKeyboard)
+      if (resetTrigger && document.contains(resetTrigger)) {
+        resetTrigger.focus()
+      } else if (
+        previouslyFocusedElement instanceof HTMLElement
+        && previouslyFocusedElement !== document.body
+        && document.contains(previouslyFocusedElement)
+      ) {
+        previouslyFocusedElement.focus()
+      } else {
+        selectAllFallback?.focus()
+      }
+    }
+  }, [publisherSmartlinkResetRequest])
 
   useEffect(() => {
     const activeFeaturedCampaigns = featuredCampaignsFromOffers(
@@ -3745,7 +3814,8 @@ export default function DashboardOverview() {
     const origin = resolvePublicTrackingOrigin()
     return origin ? `${origin.replace(/\/$/, '')}/${publisherSmartlinkTrackingCode(id)}` : ''
   }
-  const publisherSmartlinkReportPath = (id: string) => `/georeport/${publisherSmartlinkTrackingCode(id)}`
+  const publisherSmartlinkReportPath = (code: string) => `/georeport/${code}`
+  const publisherSmartlinkClickReportPath = (code: string) => `/clickreport/${code}`
   const copyPublisherSmartlink = async (link: PublisherSmartlinkRecord) => {
     const url = publisherSmartlinkUrl(link.id)
     if (!url) {
@@ -3762,7 +3832,7 @@ export default function DashboardOverview() {
     }
   }
   const copyPublisherSmartlinkReport = async (link: PublisherSmartlinkRecord) => {
-    const url = `${window.location.origin}${publisherSmartlinkReportPath(link.id)}`
+    const url = `${window.location.origin}${publisherSmartlinkReportPath(link.geoReportCode)}`
     try {
       await navigator.clipboard.writeText(url)
       setCopiedPublisherSmartlinkReportId(link.id)
@@ -3770,6 +3840,42 @@ export default function DashboardOverview() {
     } catch (copyError) {
       console.error('Unable to copy publisher Smartlink geo report:', copyError)
       setPublisherSmartlinkError('Unable to copy report link. Select and copy the URL manually.')
+    }
+  }
+  const copyPublisherSmartlinkClickReport = async (link: PublisherSmartlinkRecord) => {
+    const url = `${window.location.origin}${publisherSmartlinkClickReportPath(link.clickReportCode)}`
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopiedPublisherSmartlinkClickReportId(link.id)
+      window.setTimeout(() => setCopiedPublisherSmartlinkClickReportId((current) => current === link.id ? null : current), 1800)
+    } catch (copyError) {
+      console.error('Unable to copy publisher Smartlink click report:', copyError)
+      setPublisherSmartlinkError('Unable to copy report link. Select and copy the URL manually.')
+    }
+  }
+  const resetPublisherSmartlinkClickReport = async (link: PublisherSmartlinkRecord) => {
+    if (resettingPublisherSmartlinkId) return
+    setResettingPublisherSmartlinkId(link.id)
+    setPublisherSmartlinkError('')
+    try {
+      const response = await fetch(`/api/smartlinks/${encodeURIComponent(link.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'resetClicks' }),
+      })
+      const payload = await response.json() as { ok?: boolean; error?: string }
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.error || 'Unable to reset the click report')
+      }
+      setPublisherSmartlinks((current) => current.map((item) => item.id === link.id
+        ? { ...item, usAllTimeClicks: 0 }
+        : item))
+      setOpenPublisherSmartlinkActionsId(null)
+    } catch (resetError) {
+      console.error('Unable to reset publisher Smartlink click report:', resetError)
+      setPublisherSmartlinkError(resetError instanceof Error ? resetError.message : 'Unable to reset the click report')
+    } finally {
+      setResettingPublisherSmartlinkId(null)
     }
   }
   const savePublisherSmartlinkName = async (event: FormEvent<HTMLFormElement>, link: PublisherSmartlinkRecord) => {
@@ -3828,6 +3934,7 @@ export default function DashboardOverview() {
       const payload = await response.json() as { error?: string }
       if (!response.ok) throw new Error(payload.error || 'Unable to remove your Smartlink')
       setPublisherSmartlinks((current) => current.filter((item) => item.id !== link.id))
+      setSelectedPublisherSmartlinkIds((current) => current.filter((id) => id !== link.id))
       if (editingPublisherSmartlinkId === link.id) setEditingPublisherSmartlinkId(null)
       return true
     } catch (removeError) {
@@ -3840,9 +3947,134 @@ export default function DashboardOverview() {
     }
   }
   const confirmRemovePublisherSmartlink = async () => {
-    if (!publisherSmartlinkToRemove || deletingPublisherSmartlinkRef.current) return
-    const removed = await removePublisherSmartlink(publisherSmartlinkToRemove)
-    if (removed) setPublisherSmartlinkToRemove(null)
+    const request = publisherSmartlinkRemoveRequest
+    if (
+      !request
+      || deletingPublisherSmartlinkRef.current
+      || bulkRemovingPublisherSmartlinksRef.current
+      || bulkRemovingPublisherSmartlinks
+    ) return
+    if (request.scope === 'bulk') {
+      await removeSelectedPublisherSmartlinks(request.links)
+      return
+    }
+    const [link] = request.links
+    if (!link) return
+    const removed = await removePublisherSmartlink(link)
+    if (removed) setPublisherSmartlinkRemoveRequest(null)
+  }
+  const togglePublisherSmartlinkSelection = (id: string) => {
+    setSelectedPublisherSmartlinkIds((current) => (
+      current.includes(id)
+        ? current.filter((selectedId) => selectedId !== id)
+        : [...current, id]
+    ))
+  }
+  const toggleAllPublisherSmartlinks = () => {
+    const visibleIds = filteredPublisherSmartlinks.map((link) => link.id)
+    const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedPublisherSmartlinkIds.includes(id))
+    setSelectedPublisherSmartlinkIds((current) => allVisibleSelected
+      ? current.filter((id) => !visibleIds.includes(id))
+      : [...new Set([...current, ...visibleIds])])
+  }
+  const requestPublisherSmartlinkReset = (
+    links: PublisherSmartlinkRecord[],
+    scope: 'single' | 'bulk',
+    trigger: HTMLButtonElement | null,
+  ) => {
+    if (!links.length || resettingPublisherSmartlinkId || bulkResettingPublisherSmartlinks) return
+    publisherSmartlinkResetTriggerRef.current = trigger
+    setPublisherSmartlinkError('')
+    setPublisherSmartlinkResetRequest({ links, scope })
+  }
+  const requestPublisherSmartlinkRemoval = (
+    links: PublisherSmartlinkRecord[],
+    scope: 'single' | 'bulk',
+    trigger: HTMLButtonElement | null,
+  ) => {
+    if (
+      !links.length
+      || deletingPublisherSmartlinkRef.current
+      || bulkRemovingPublisherSmartlinksRef.current
+      || bulkRemovingPublisherSmartlinks
+      || bulkResettingPublisherSmartlinks
+      || resettingPublisherSmartlinkId
+    ) return
+    publisherSmartlinkRemoveTriggerRef.current = trigger
+    setPublisherSmartlinkError('')
+    setPublisherSmartlinkRemoveRequest({ links, scope })
+  }
+  const confirmPublisherSmartlinkReset = () => {
+    const request = publisherSmartlinkResetRequest
+    const [link] = request?.links ?? []
+    if (!request || !link) return
+    setPublisherSmartlinkResetRequest(null)
+    if (request.scope === 'bulk') {
+      void resetSelectedPublisherSmartlinkReports(request.links)
+    } else {
+      void resetPublisherSmartlinkClickReport(link)
+    }
+  }
+  const resetSelectedPublisherSmartlinkReports = async (selectedLinks: PublisherSmartlinkRecord[]) => {
+    if (!selectedLinks.length || bulkResettingPublisherSmartlinks) return
+    setBulkResettingPublisherSmartlinks(true)
+    setPublisherSmartlinkError('')
+    try {
+      const results = await Promise.all(selectedLinks.map(async (link) => {
+        const response = await fetch(`/api/smartlinks/${encodeURIComponent(link.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'resetClicks' }),
+        })
+        const payload = await response.json() as { ok?: boolean; error?: string }
+        if (!response.ok || !payload.ok) {
+          return { link, error: payload.error || `Unable to reset ${link.name}` }
+        }
+        return { link, error: null }
+      }))
+      const successfulIds = new Set(results.filter((result) => !result.error).map(({ link }) => link.id))
+      const failedLinks = results.filter((result) => result.error)
+      setPublisherSmartlinks((current) => current.map((item) => (
+        successfulIds.has(item.id) ? { ...item, usAllTimeClicks: 0 } : item
+      )))
+      if (failedLinks.length) {
+        setPublisherSmartlinkError(`Could not reset ${failedLinks.map(({ link }) => link.name).join(', ')}. Retry those selected Smartlinks.`)
+      } else {
+        setSelectedPublisherSmartlinkIds([])
+      }
+    } catch (resetError) {
+      console.error('Unable to reset selected publisher Smartlink click reports:', resetError)
+      setPublisherSmartlinkError(resetError instanceof Error ? resetError.message : 'Unable to reset selected click reports')
+    } finally {
+      setBulkResettingPublisherSmartlinks(false)
+    }
+  }
+  const removeSelectedPublisherSmartlinks = async (selectedLinks: PublisherSmartlinkRecord[]) => {
+    if (
+      !selectedLinks.length
+      || deletingPublisherSmartlinkRef.current
+      || bulkRemovingPublisherSmartlinksRef.current
+      || bulkRemovingPublisherSmartlinks
+    ) return
+    setPublisherSmartlinkError('')
+    bulkRemovingPublisherSmartlinksRef.current = true
+    setBulkRemovingPublisherSmartlinks(true)
+    try {
+      for (let index = 0; index < selectedLinks.length; index += 1) {
+        const removed = await removePublisherSmartlink(selectedLinks[index])
+        if (!removed) {
+          setPublisherSmartlinkRemoveRequest((current) => current
+            ? { ...current, links: selectedLinks.slice(index) }
+            : current)
+          return
+        }
+      }
+      setSelectedPublisherSmartlinkIds([])
+      setPublisherSmartlinkRemoveRequest(null)
+    } finally {
+      bulkRemovingPublisherSmartlinksRef.current = false
+      setBulkRemovingPublisherSmartlinks(false)
+    }
   }
   const filteredPublisherAccounts = publisherAccounts.filter((publisher) => {
     if (publisherStatusFilter !== 'ALL' && publisher.status !== publisherStatusFilter) return false
@@ -3921,7 +4153,18 @@ export default function DashboardOverview() {
   const publisherSmartlinkSearchTerm = publisherSmartlinkSearch.trim().toLowerCase()
   const filteredPublisherSmartlinks = publisherSmartlinks.filter((link) => (
     `${link.name} ${link.publisherSubId}`.toLowerCase().includes(publisherSmartlinkSearchTerm)
-  ))
+  )).sort((left, right) => {
+    if (publisherSmartlinkSort === 'usClicks') {
+      return right.usAllTimeClicks - left.usAllTimeClicks || left.name.localeCompare(right.name)
+    }
+    if (publisherSmartlinkSort === 'thisWeek') {
+      return right.earningsSinceLastInvoice - left.earningsSinceLastInvoice || left.name.localeCompare(right.name)
+    }
+    if (publisherSmartlinkSort === 'lastWeek') {
+      return right.pendingEarnings - left.pendingEarnings || left.name.localeCompare(right.name)
+    }
+    return 0
+  })
   const publisherSmartlinkAvailableOfferIdSet = new Set(publisherSmartlinkAvailableOfferIds)
   const selectedPublisherSmartlinkOfferIdSet = new Set(publisherSmartlinkOfferIds)
   const savedPublisherSmartlinkOfferIdSet = new Set(savedPublisherSmartlinkOfferIds)
@@ -5940,6 +6183,79 @@ export default function DashboardOverview() {
                     onChange={(event) => setPublisherSmartlinkSearch(event.target.value)}
                   />
                 </label>
+                <label className={styles.publisherSmartlinkSort}>
+                  <span>Sort by</span>
+                  <select
+                    className={styles.publisherSmartlinkSortSelect}
+                    aria-label="Sort Smartlinks"
+                    value={publisherSmartlinkSort}
+                    onChange={(event) => setPublisherSmartlinkSort(event.target.value as typeof publisherSmartlinkSort)}
+                  >
+                    <option value="default">Newest</option>
+                    <option value="usClicks">USA clicks: highest</option>
+                    <option value="thisWeek">This week: highest earnings</option>
+                    <option value="lastWeek">Last week: highest earnings</option>
+                  </select>
+                </label>
+                <label className={styles.publisherSmartlinkSelectAll}>
+                  <input
+                    type="checkbox"
+                    checked={filteredPublisherSmartlinks.length > 0 && filteredPublisherSmartlinks.every((link) => selectedPublisherSmartlinkIds.includes(link.id))}
+                    aria-checked={filteredPublisherSmartlinks.some((link) => selectedPublisherSmartlinkIds.includes(link.id))
+                      && !filteredPublisherSmartlinks.every((link) => selectedPublisherSmartlinkIds.includes(link.id))
+                      ? 'mixed'
+                      : filteredPublisherSmartlinks.length > 0 && filteredPublisherSmartlinks.every((link) => selectedPublisherSmartlinkIds.includes(link.id))}
+                    ref={(input) => {
+                      if (input) {
+                        input.indeterminate = filteredPublisherSmartlinks.some((link) => selectedPublisherSmartlinkIds.includes(link.id))
+                          && !filteredPublisherSmartlinks.every((link) => selectedPublisherSmartlinkIds.includes(link.id))
+                      }
+                    }}
+                    aria-label="Select all visible Smartlinks"
+                    disabled={!filteredPublisherSmartlinks.length || Boolean(deletingPublisherSmartlinkId) || bulkResettingPublisherSmartlinks || bulkRemovingPublisherSmartlinks}
+                    onChange={toggleAllPublisherSmartlinks}
+                  />
+                  <span>Select visible</span>
+                </label>
+              </div>
+            )}
+            {!publisherSmartlinksLoading && selectedPublisherSmartlinkIds.length > 0 && (
+              <div className={styles.publisherSmartlinkBulkActions} role="toolbar" aria-label="Actions for selected Smartlinks">
+                <span className={styles.publisherSmartlinkSelectedCount} aria-live="polite">
+                  {selectedPublisherSmartlinkIds.length} selected
+                </span>
+                <span className={styles.publisherSmartlinkBulkDivider} aria-hidden="true" />
+                <button
+                  type="button"
+                  disabled={bulkResettingPublisherSmartlinks || bulkRemovingPublisherSmartlinks || Boolean(deletingPublisherSmartlinkId)}
+                  onClick={(event) => {
+                    const selectedLinks = publisherSmartlinks.filter((link) => selectedPublisherSmartlinkIds.includes(link.id))
+                    requestPublisherSmartlinkReset(selectedLinks, 'bulk', event.currentTarget)
+                  }}
+                >
+                  <RotateCcw size={14} aria-hidden="true" />
+                  {bulkResettingPublisherSmartlinks ? 'Resetting click reports…' : 'Reset click reports'}
+                </button>
+                <button
+                  type="button"
+                  className={styles.publisherSmartlinkRemoveAction}
+                  disabled={Boolean(deletingPublisherSmartlinkId) || bulkResettingPublisherSmartlinks || bulkRemovingPublisherSmartlinks}
+                  onClick={(event) => {
+                    const selectedLinks = publisherSmartlinks.filter((link) => selectedPublisherSmartlinkIds.includes(link.id))
+                    requestPublisherSmartlinkRemoval(selectedLinks, 'bulk', event.currentTarget)
+                  }}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                  Remove selected
+                </button>
+                <button
+                  type="button"
+                  className={styles.publisherSmartlinkClearSelection}
+                  disabled={bulkResettingPublisherSmartlinks || bulkRemovingPublisherSmartlinks || Boolean(deletingPublisherSmartlinkId)}
+                  onClick={() => setSelectedPublisherSmartlinkIds([])}
+                >
+                  Clear selection
+                </button>
               </div>
             )}
             <div className={styles.publisherSmartlinkList}>
@@ -5948,7 +6264,19 @@ export default function DashboardOverview() {
                   <span className={styles.paymentLoadingSpinner} aria-hidden="true" />
                 </div>
               ) : filteredPublisherSmartlinks.length ? filteredPublisherSmartlinks.map((link) => (
-                <article className={styles.publisherSmartlinkItem} key={link.id}>
+                <article
+                  className={`${styles.publisherSmartlinkItem} ${selectedPublisherSmartlinkIds.includes(link.id) ? styles.publisherSmartlinkItemSelected : ''}`}
+                  key={link.id}
+                >
+                  <label className={styles.publisherSmartlinkSelect}>
+                    <input
+                      type="checkbox"
+                      checked={selectedPublisherSmartlinkIds.includes(link.id)}
+                      aria-label={`Select ${link.name}`}
+                      disabled={Boolean(deletingPublisherSmartlinkId) || bulkResettingPublisherSmartlinks || bulkRemovingPublisherSmartlinks}
+                      onChange={() => togglePublisherSmartlinkSelection(link.id)}
+                    />
+                  </label>
                   <div className={styles.publisherSmartlinkDetails}>
                     {editingPublisherSmartlinkId === link.id ? (
                       <form className={styles.publisherSmartlinkEditForm} onSubmit={(event) => void savePublisherSmartlinkName(event, link)}>
@@ -5975,11 +6303,28 @@ export default function DashboardOverview() {
                     ) : (
                       <strong>{link.name}</strong>
                     )}
-                    <code className={styles.publisherSmartlinkSubId} aria-label="Smartlink SubID 1">
-                      {link.publisherSubId}
-                    </code>
+                    <span className={styles.publisherSmartlinkSubIdLine}>
+                      <small>SubID</small>
+                      <code className={styles.publisherSmartlinkSubId} aria-label="Smartlink SubID 1">
+                        {link.publisherSubId}
+                      </code>
+                    </span>
                   </div>
                   <div className={styles.publisherSmartlinkEarningCards}>
+                    <div
+                      className={`${styles.publisherSmartlinkEarnings} ${styles.publisherSmartlinkUsClicks}`}
+                      role="group"
+                      aria-label={`United States, all-time unique clicks: ${link.usAllTimeClicks}`}
+                    >
+                      <strong>
+                        {(() => {
+                          const UnitedStatesFlag = CountryFlags.US
+                          return <UnitedStatesFlag className={styles.publisherSmartlinkCountryFlag} aria-hidden="true" />
+                        })()}
+                        {link.usAllTimeClicks.toLocaleString()}
+                      </strong>
+                      <small>US clicks · All time</small>
+                    </div>
                     <div
                       className={styles.publisherSmartlinkEarnings}
                       role="group"
@@ -6000,7 +6345,7 @@ export default function DashboardOverview() {
                   <div className={styles.publisherSmartlinkActions}>
                     <div className={styles.publisherSmartlinkReportAction}>
                       <Link
-                        href={publisherSmartlinkReportPath(link.id)}
+                        href={publisherSmartlinkReportPath(link.geoReportCode)}
                         className={styles.publisherSmartlinkReportLink}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -6016,6 +6361,28 @@ export default function DashboardOverview() {
                         title={copiedPublisherSmartlinkReportId === link.id ? 'Copied' : 'Copy report link'}
                       >
                         {copiedPublisherSmartlinkReportId === link.id
+                          ? <Check size={14} aria-hidden="true" />
+                          : <Copy size={14} aria-hidden="true" />}
+                      </button>
+                    </div>
+                    <div className={styles.publisherSmartlinkReportAction}>
+                      <Link
+                        href={publisherSmartlinkClickReportPath(link.clickReportCode)}
+                        className={styles.publisherSmartlinkReportLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <MousePointer2 size={14} aria-hidden="true" />
+                        Click report
+                      </Link>
+                      <button
+                        type="button"
+                        className={styles.publisherSmartlinkReportCopy}
+                        onClick={() => void copyPublisherSmartlinkClickReport(link)}
+                        aria-label={`${copiedPublisherSmartlinkClickReportId === link.id ? 'Copied' : 'Copy'} ${link.name} click report link`}
+                        title={copiedPublisherSmartlinkClickReportId === link.id ? 'Copied' : 'Copy click report link'}
+                      >
+                        {copiedPublisherSmartlinkClickReportId === link.id
                           ? <Check size={14} aria-hidden="true" />
                           : <Copy size={14} aria-hidden="true" />}
                       </button>
@@ -6061,14 +6428,28 @@ export default function DashboardOverview() {
                           </button>
                           <button
                             type="button"
+                            role="menuitem"
+                            disabled={resettingPublisherSmartlinkId === link.id}
+                            onClick={(event) => {
+                              const trigger = event.currentTarget
+                                .closest('[data-publisher-smartlink-menu]')
+                                ?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]') ?? null
+                              requestPublisherSmartlinkReset([link], 'single', trigger)
+                              setOpenPublisherSmartlinkActionsId(null)
+                            }}
+                          >
+                            <RotateCcw size={14} aria-hidden="true" />
+                            {resettingPublisherSmartlinkId === link.id ? 'Resetting...' : 'Reset click report'}
+                          </button>
+                          <button
+                            type="button"
                             className={styles.publisherSmartlinkRemoveAction}
                             role="menuitem"
                             onClick={(event) => {
-                              publisherSmartlinkRemoveTriggerRef.current = event.currentTarget
+                              const trigger = event.currentTarget
                                 .closest('[data-publisher-smartlink-menu]')
                                 ?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]') ?? null
-                              setPublisherSmartlinkError('')
-                              setPublisherSmartlinkToRemove(link)
+                              requestPublisherSmartlinkRemoval([link], 'single', trigger)
                               setOpenPublisherSmartlinkActionsId(null)
                             }}
                           >
@@ -8799,26 +9180,82 @@ export default function DashboardOverview() {
           </section>
         </div>
       )}
-      {publisherSmartlinkToRemove && (
+      {publisherSmartlinkResetRequest && (
         <div
           className={styles.campaignDeleteConfirmBackdrop}
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !deletingPublisherSmartlinkRef.current) {
-              setPublisherSmartlinkToRemove(null)
+            if (event.target === event.currentTarget) setPublisherSmartlinkResetRequest(null)
+          }}
+        >
+          <section
+            ref={publisherSmartlinkResetDialogRef}
+            className={`${styles.campaignDeleteConfirmDialog} ${styles.publisherSmartlinkConfirmDialog}`}
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="publisher-smartlink-reset-title"
+            aria-describedby="publisher-smartlink-reset-description"
+          >
+            <div className={styles.publisherSmartlinkConfirmIcon} aria-hidden="true">
+              <RotateCcw size={18} />
+            </div>
+            <h2 id="publisher-smartlink-reset-title">Reset click data?</h2>
+            <p id="publisher-smartlink-reset-description">
+              {publisherSmartlinkResetRequest.scope === 'bulk' ? (
+                `Reset all-time click data for ${publisherSmartlinkResetRequest.links.length} selected Smartlink${publisherSmartlinkResetRequest.links.length === 1 ? '' : 's'}? Geo reports and conversions will not be changed.`
+              ) : (
+                <>Reset all-time click data for <strong>“{publisherSmartlinkResetRequest.links[0]?.name ?? 'Smartlink'}”</strong>? Geo report and conversions will not be changed.</>
+              )}
+            </p>
+            <div className={styles.campaignDeleteConfirmActions}>
+              <button
+                ref={publisherSmartlinkResetCancelRef}
+                type="button"
+                className={styles.pageSecondaryButton}
+                onClick={() => setPublisherSmartlinkResetRequest(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={styles.publisherSmartlinkConfirmSubmit}
+                onClick={confirmPublisherSmartlinkReset}
+              >
+                Reset click data
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+      {publisherSmartlinkRemoveRequest && (
+        <div
+          className={styles.campaignDeleteConfirmBackdrop}
+          onMouseDown={(event) => {
+            if (
+              event.target === event.currentTarget
+              && !deletingPublisherSmartlinkRef.current
+              && !bulkRemovingPublisherSmartlinksRef.current
+            ) {
+              setPublisherSmartlinkRemoveRequest(null)
             }
           }}
         >
           <section
             ref={publisherSmartlinkRemoveDialogRef}
-            className={`${styles.campaignDeleteConfirmDialog} ${styles.publisherSmartlinkRemoveConfirmDialog}`}
+            className={`${styles.campaignDeleteConfirmDialog} ${styles.publisherSmartlinkConfirmDialog}`}
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="publisher-smartlink-remove-title"
+            aria-describedby="publisher-smartlink-remove-description"
           >
-            <div className={styles.publisherSmartlinkRemoveConfirmIcon} aria-hidden="true">
+            <div className={styles.publisherSmartlinkConfirmIcon} aria-hidden="true">
               <Trash2 size={20} />
             </div>
-            <h2 id="publisher-smartlink-remove-title">Remove “{publisherSmartlinkToRemove.name}”?</h2>
+            <h2 id="publisher-smartlink-remove-title">
+              {publisherSmartlinkRemoveRequest.scope === 'bulk'
+                ? `Remove ${publisherSmartlinkRemoveRequest.links.length} selected Smartlink${publisherSmartlinkRemoveRequest.links.length === 1 ? '' : 's'}?`
+                : <>Remove “{publisherSmartlinkRemoveRequest.links[0]?.name ?? 'Smartlink'}”?</>}
+            </h2>
+            <p id="publisher-smartlink-remove-description">This cannot be undone.</p>
             {publisherSmartlinkError && (
               <p className={styles.campaignDeleteConfirmError} role="alert">{publisherSmartlinkError}</p>
             )}
@@ -8827,19 +9264,19 @@ export default function DashboardOverview() {
                 ref={publisherSmartlinkRemoveCancelRef}
                 type="button"
                 className={styles.pageSecondaryButton}
-                disabled={deletingPublisherSmartlinkId === publisherSmartlinkToRemove.id}
-                onClick={() => setPublisherSmartlinkToRemove(null)}
+                disabled={bulkRemovingPublisherSmartlinks || Boolean(deletingPublisherSmartlinkId)}
+                onClick={() => setPublisherSmartlinkRemoveRequest(null)}
               >
                 Cancel
               </button>
               <button
                 type="button"
-                className={styles.publisherSmartlinkRemoveConfirmSubmit}
-                aria-disabled={deletingPublisherSmartlinkId === publisherSmartlinkToRemove.id}
-                aria-busy={deletingPublisherSmartlinkId === publisherSmartlinkToRemove.id}
+                className={styles.publisherSmartlinkConfirmSubmit}
+                aria-disabled={bulkRemovingPublisherSmartlinks || Boolean(deletingPublisherSmartlinkId)}
+                aria-busy={bulkRemovingPublisherSmartlinks || Boolean(deletingPublisherSmartlinkId)}
                 onClick={() => { void confirmRemovePublisherSmartlink() }}
               >
-                {deletingPublisherSmartlinkId === publisherSmartlinkToRemove.id
+                {bulkRemovingPublisherSmartlinks || Boolean(deletingPublisherSmartlinkId)
                   ? 'Removing…'
                   : 'Remove'}
               </button>

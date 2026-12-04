@@ -45,10 +45,59 @@ export async function PATCH(request: Request, context: RouteContext) {
   try {
     body = await request.json()
   } catch {
-    return NextResponse.json({ error: 'A Smartlink name is required' }, {
+    return NextResponse.json({ error: 'A valid Smartlink update is required' }, {
       status: 400,
       headers: getCorsHeaders(auth.origin),
     })
+  }
+
+  const action = body && typeof body === 'object' && 'action' in body
+    ? body.action
+    : null
+  if (action === 'resetClicks') {
+    try {
+      const smartlink = await prisma.incentiveTool.findFirst({
+        where: {
+          id,
+          ownerId: auth.user.id,
+          kind: PUBLISHER_SMARTLINK_KIND,
+          isPublished: true,
+        },
+        select: { fields: true },
+      })
+      if (!smartlink) {
+        return NextResponse.json({ error: 'Smartlink not found' }, {
+          status: 404,
+          headers: getCorsHeaders(auth.origin),
+        })
+      }
+      const existingFields = smartlink.fields && typeof smartlink.fields === 'object' && !Array.isArray(smartlink.fields)
+        ? smartlink.fields as Record<string, unknown>
+        : {}
+      await prisma.incentiveTool.updateMany({
+        where: {
+          id,
+          ownerId: auth.user.id,
+          kind: PUBLISHER_SMARTLINK_KIND,
+          isPublished: true,
+        },
+        data: {
+          fields: {
+            ...existingFields,
+            clickReportResetAt: new Date().toISOString(),
+          },
+        },
+      })
+      return NextResponse.json({ ok: true }, {
+        headers: getCorsHeaders(auth.origin),
+      })
+    } catch (error) {
+      console.error('Reset Smartlink click report failed:', error)
+      return NextResponse.json({ error: 'Unable to reset the click report' }, {
+        status: 503,
+        headers: getCorsHeaders(auth.origin),
+      })
+    }
   }
 
   const name = body && typeof body === 'object' && 'name' in body && typeof body.name === 'string'

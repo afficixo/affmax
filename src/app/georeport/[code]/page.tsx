@@ -18,19 +18,16 @@ type GeoReportPageProps = {
 
 export default async function GeoReportPage({ params, searchParams }: GeoReportPageProps) {
   const { code } = await params
-  if (!/^[0-9a-f]{8}$/i.test(code)) notFound()
+  if (!/^[0-9a-f]{32}$/i.test(code)) notFound()
 
-  const matches = await prisma.incentiveTool.findMany({
+  const smartlink = await prisma.incentiveTool.findFirst({
     where: {
-      id: { startsWith: code.toLowerCase() },
+      geoReportCode: code.toLowerCase(),
       kind: PUBLISHER_SMARTLINK_KIND,
       isPublished: true,
     },
     select: { id: true },
-    take: 2,
   })
-  if (matches.length !== 1) notFound()
-  const [smartlink] = matches
   if (!smartlink) notFound()
 
   return <SmartlinkReportView id={smartlink.id} searchParams={searchParams} />

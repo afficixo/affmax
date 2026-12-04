@@ -33,6 +33,7 @@ import styles from './SmartlinkReport.module.css'
 type SmartlinkReportViewProps = {
   id: string
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
+  reportType?: 'geo' | 'click'
 }
 
 function firstSearchParam(value: string | string[] | undefined) {
@@ -45,7 +46,8 @@ function parseReportDate(value: string | undefined) {
   return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? null : date
 }
 
-export default async function SmartlinkReportView({ id, searchParams }: SmartlinkReportViewProps) {
+export default async function SmartlinkReportView({ id, searchParams, reportType = 'geo' }: SmartlinkReportViewProps) {
+  const isClickReport = reportType === 'click'
   const query = await searchParams
   const now = new Date()
   const today = getServerDateKey(now)
@@ -55,7 +57,9 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
   const parsedTo = parseReportDate(requestedTo)
   const hasValidRange = Boolean(parsedFrom && parsedTo && parsedFrom <= parsedTo)
   const requestedPreset = firstSearchParam(query.preset)
-  const isAllTime = firstSearchParam(query.allTime) === '1' || requestedPreset === allTimeReportPreset.label
+  const isAllTime = reportType === 'click'
+    || firstSearchParam(query.allTime) === '1'
+    || requestedPreset === allTimeReportPreset.label
   const startDate = hasValidRange ? requestedFrom! : today
   const endDate = hasValidRange ? requestedTo! : today
   const presetLabels = new Set([
@@ -79,12 +83,27 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
 
   const smartlink = await prisma.incentiveTool.findFirst({
     where: { id, kind: PUBLISHER_SMARTLINK_KIND, isPublished: true },
-    select: { name: true, ownerId: true, publisherSubId: true },
+    select: { name: true, ownerId: true, publisherSubId: true, fields: true },
   })
   if (!smartlink) notFound()
 
+  const smartlinkFields = smartlink.fields && typeof smartlink.fields === 'object' && !Array.isArray(smartlink.fields)
+    ? smartlink.fields as Record<string, unknown>
+    : {}
+  const resetValue = typeof smartlinkFields.clickReportResetAt === 'string'
+    ? smartlinkFields.clickReportResetAt
+    : ''
+  const resetDate = resetValue ? new Date(resetValue) : null
+  const clickResetDate = isClickReport && resetDate && !Number.isNaN(resetDate.getTime())
+    ? resetDate
+    : null
+  const clickResetFilter = clickResetDate ? { createdAt: { gte: clickResetDate } } : {}
+
   const publisherSubId = await ensurePublisherSmartlinkSubId(id, smartlink.publisherSubId)
   const todayStart = startOfServerDay(now)
+  const todayClickStart = clickResetDate && clickResetDate > todayStart
+    ? clickResetDate
+    : todayStart
   const monthStart = startOfServerMonth(now)
   const todayLeadsPromise = publisherSubId
     ? prisma.conversionLead.findMany({
@@ -142,6 +161,7 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
         smartlinkId: id,
         isUnique: true,
         ...(reportDateFilter ? { createdAt: reportDateFilter } : {}),
+        ...clickResetFilter,
       },
       _count: { _all: true },
     }),
@@ -160,9 +180,9 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
       where: {
         smartlinkId: id,
         isUnique: true,
-        createdAt: { gte: todayStart },
+        createdAt: { gte: todayClickStart },
       },
-      select: { createdAt: true },
+      select: { createdAt: true, countryCode: true },
     }),
     todayLeadsPromise,
     monthRevenuePromise,
@@ -210,6 +230,9 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
     ...hourlyPerformance.map((hour) => hour.conversions),
     ...hourlyPerformance.map((hour) => hour.revenue),
   )
+  const totalClickSparklinePoints = hourlyPerformance
+    .map((hour, index) => `${4 + index * 8},${44 - (hour.clicks / maxHourly) * 36}`)
+    .join(' ')
   const scaleHourly = (value: number) => 210 - (value / maxHourly) * 200
   const chartPoints = (key: 'clicks' | 'conversions' | 'revenue') => hourlyPerformance
     .map((hour, index) => `${36 + index * 19.2},${scaleHourly(hour[key])}`)
@@ -248,6 +271,34 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
     return bucket
   }
 
+  const todayGeoClickBuckets = new Map<string, { code: string; label: string; clicks: number; hourlyClicks: number[] }>()
+  if (isClickReport) {
+    for (const click of todayClicks) {
+      const hour = getServerHour(click.createdAt)
+      const country = ensureBucket(click.countryCode)
+      const existing = todayGeoClickBuckets.get(country.code)
+      if (existing) {
+        existing.clicks += 1
+        existing.hourlyClicks[hour] += 1
+      } else {
+        const hourlyClicks = Array.from({ length: 24 }, () => 0)
+        hourlyClicks[hour] = 1
+        todayGeoClickBuckets.set(country.code, {
+          code: country.code,
+          label: country.label,
+          clicks: 1,
+          hourlyClicks,
+        })
+      }
+    }
+  }
+  const todayGeoClickRows = [...todayGeoClickBuckets.values()]
+    .sort((left, right) => right.clicks - left.clicks || left.label.localeCompare(right.label))
+  const geoActivityColors = ['#3d464d', '#2aa9db', '#8b5cf6']
+  const geoActivityColor = (code: string, index: number) => (
+    code === 'US' ? '#5ad96d' : geoActivityColors[index % geoActivityColors.length]
+  )
+
   for (const group of clickGroups) {
     ensureBucket(group.countryCode).clicks += group._count._all
   }
@@ -266,7 +317,9 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
       epc: bucket.clicks > 0 ? bucket.revenue / bucket.clicks : 0,
       cr: bucket.clicks > 0 ? (bucket.leads / bucket.clicks) * 100 : (bucket.leads > 0 ? 100 : 0),
     }))
-    .sort((left, right) => right.revenue - left.revenue || right.leads - left.leads || left.label.localeCompare(right.label))
+    .sort((left, right) => isClickReport
+      ? right.clicks - left.clicks || left.label.localeCompare(right.label)
+      : right.revenue - left.revenue || right.leads - left.leads || left.label.localeCompare(right.label))
   const totals = rows.reduce(
     (total, row) => ({
       revenue: total.revenue + row.revenue,
@@ -304,29 +357,33 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
         </div>
       </header>
       <div className={styles.reportPostHeaderActions}>
-        <div className={styles.reportEarningsPanel} aria-label="Smartlink earnings">
-          <div
-            className={styles.reportEarningsCard}
-            role="group"
-            aria-label={`Earnings since last invoice, this week: $${availableEarnings.toFixed(2)}`}
-          >
-            <strong>${availableEarnings.toFixed(2)}</strong>
-            <small>This week</small>
+        {isClickReport ? (
+          <h2><BarChart3 aria-hidden="true" /> Click Reports</h2>
+        ) : (
+          <div className={styles.reportEarningsPanel} aria-label="Smartlink earnings">
+            <div
+              className={styles.reportEarningsCard}
+              role="group"
+              aria-label={`Earnings since last invoice, this week: $${availableEarnings.toFixed(2)}`}
+            >
+              <strong>${availableEarnings.toFixed(2)}</strong>
+              <small>This week</small>
+            </div>
+            <div
+              className={`${styles.reportEarningsCard} ${styles.reportPendingEarningsCard}`}
+              role="group"
+              aria-label={`Latest pending invoice, last week: $${pendingEarnings.toFixed(2)}`}
+            >
+              <strong>${pendingEarnings.toFixed(2)}</strong>
+              <small>Last week</small>
+            </div>
           </div>
-          <div
-            className={`${styles.reportEarningsCard} ${styles.reportPendingEarningsCard}`}
-            role="group"
-            aria-label={`Latest pending invoice, last week: $${pendingEarnings.toFixed(2)}`}
-          >
-            <strong>${pendingEarnings.toFixed(2)}</strong>
-            <small>Last week</small>
-          </div>
-        </div>
+        )}
         <SmartlinkCopyButton smartlinkId={id} smartlinkName={smartlink.name} />
       </div>
-      <div className={`${dashboardStyles.dashboardGrid} ${styles.reportAnalytics}`}>
+      <div className={`${dashboardStyles.dashboardGrid} ${styles.reportAnalytics} ${isClickReport ? styles.clickReportAnalytics : ''}`}>
         <section className={`${dashboardStyles.panel} ${dashboardStyles.performancePanel}`}>
-          <h2><span className={dashboardStyles.titleIcon}>ϟ</span> TODAY PERFORMANCE</h2>
+          <h2><span className={dashboardStyles.titleIcon}>ϟ</span> {isClickReport ? 'TODAY CLICK ACTIVITY' : 'TODAY PERFORMANCE'}</h2>
           <div className={dashboardStyles.chartWrap}>
             <div className={dashboardStyles.yLabels}>
               {['1.0', '0.9', '0.8', '0.7', '0.6', '0.5', '0.4', '0.3', '0.2', '0.1', '0'].map((label) => (
@@ -339,26 +396,51 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
                 viewBox="0 0 480 224"
                 preserveAspectRatio="none"
                 role="img"
-                aria-label={`Today's hourly clicks, conversions, and revenue trends for this Smartlink on one shared scale. Hours are ${SERVER_TIME_ZONE}.`}
+                aria-label={isClickReport
+                  ? `Today's hourly unique clicks by GEO for this Smartlink. Hours are ${SERVER_TIME_ZONE}.`
+                  : `Today's hourly clicks, conversions, and revenue trends for this Smartlink on one shared scale. Hours are ${SERVER_TIME_ZONE}.`}
               >
-                <polyline points={chartPoints('revenue')} fill="none" stroke="var(--dashboard-chart-revenue)" strokeWidth="3" vectorEffect="non-scaling-stroke" />
-                <polyline points={chartPoints('clicks')} fill="none" stroke="var(--dashboard-chart-clicks)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-                <polyline points={chartPoints('conversions')} fill="none" stroke="var(--dashboard-chart-conversions)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-                {hourlyPerformance.map((hour, index) => (
+                {!isClickReport ? <polyline points={chartPoints('revenue')} fill="none" stroke="var(--dashboard-chart-revenue)" strokeWidth="3" vectorEffect="non-scaling-stroke" /> : null}
+                {!isClickReport ? <polyline points={chartPoints('clicks')} fill="none" stroke="var(--dashboard-chart-clicks)" strokeWidth="2" vectorEffect="non-scaling-stroke" /> : null}
+                {isClickReport ? todayGeoClickRows.map((row, geoIndex) => (
+                  <polyline
+                    key={`geo-${row.code}`}
+                    points={row.hourlyClicks.map((clicks, hour) => `${36 + hour * 19.2},${scaleHourly(clicks)}`).join(' ')}
+                    fill="none"
+                    stroke={geoActivityColor(row.code, geoIndex)}
+                    strokeWidth="2"
+                    vectorEffect="non-scaling-stroke"
+                  >
+                    <title>{`${row.label} hourly unique clicks`}</title>
+                  </polyline>
+                )) : null}
+                {!isClickReport ? <polyline points={chartPoints('conversions')} fill="none" stroke="var(--dashboard-chart-conversions)" strokeWidth="2" vectorEffect="non-scaling-stroke" /> : null}
+                {!isClickReport ? hourlyPerformance.map((hour, index) => (
                   <circle key={`revenue-${index}`} cx={36 + index * 19.2} cy={scaleHourly(hour.revenue)} r="3" fill="var(--dashboard-chart-revenue)">
                     <title>{`${index}:00 ${SERVER_TIME_ZONE} — Revenue: ${formatStatMoney(hour.revenue)}`}</title>
                   </circle>
-                ))}
-                {hourlyPerformance.map((hour, index) => (
+                )) : null}
+                {!isClickReport ? hourlyPerformance.map((hour, index) => (
                   <circle key={`clicks-${index}`} cx={36 + index * 19.2} cy={scaleHourly(hour.clicks)} r="2.5" fill="var(--dashboard-chart-clicks)">
                     <title>{`${index}:00 ${SERVER_TIME_ZONE} — Clicks: ${hour.clicks}`}</title>
                   </circle>
-                ))}
-                {hourlyPerformance.map((hour, index) => (
+                )) : null}
+                {isClickReport ? todayGeoClickRows.flatMap((row, geoIndex) => row.hourlyClicks.map((clicks, hour) => (
+                  <circle
+                    key={`geo-${row.code}-${hour}`}
+                    cx={36 + hour * 19.2}
+                    cy={scaleHourly(clicks)}
+                    r="2.5"
+                    fill={geoActivityColor(row.code, geoIndex)}
+                  >
+                    <title>{`${hour}:00 ${SERVER_TIME_ZONE} — ${row.label}: ${clicks} clicks`}</title>
+                  </circle>
+                ))) : null}
+                {!isClickReport ? hourlyPerformance.map((hour, index) => (
                   <circle key={`conversions-${index}`} cx={36 + index * 19.2} cy={scaleHourly(hour.conversions)} r="2.5" fill="var(--dashboard-chart-conversions)">
                     <title>{`${index}:00 ${SERVER_TIME_ZONE} — Conversions: ${hour.conversions}`}</title>
                   </circle>
-                ))}
+                )) : null}
               </svg>
               <div className={dashboardStyles.xLabels}>
                 {Array.from({ length: 24 }, (_, hour) => <span key={hour}>{hour}</span>)}
@@ -366,34 +448,96 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
             </div>
           </div>
           <div className={dashboardStyles.legend}>
-            <span><i className={dashboardStyles.legendClicks} />Clicks</span>
-            <span><i className={dashboardStyles.legendConversions} />Conversions</span>
-            <span><i className={dashboardStyles.legendRevenue} />Revenue</span>
+            {!isClickReport ? <span><i className={dashboardStyles.legendClicks} />Clicks</span> : null}
+            {!isClickReport ? <span><i className={dashboardStyles.legendConversions} />Conversions</span> : null}
+            {!isClickReport ? <span><i className={dashboardStyles.legendRevenue} />Revenue</span> : null}
           </div>
         </section>
-        <section className={`${dashboardStyles.panel} ${dashboardStyles.statsPanel}`} aria-label="Today's Smartlink statistics">
-          <div><p><CircleDollarSign size={15} aria-hidden="true" />Revenue</p><strong>{formatStatMoney(todayRevenue)}</strong></div>
-          <div><p><ShoppingCart size={15} aria-hidden="true" />Conversions</p><strong>{todayConversions}</strong></div>
-          <div><p><MousePointer2 size={15} aria-hidden="true" />Clicks</p><strong>{todayClickCount}</strong></div>
-          <div><p><BriefcaseBusiness size={15} aria-hidden="true" />Avg. EPC</p><strong>{formatStatMoney(todayEpc)}</strong></div>
-          <div>
-            <p><BarChart3 size={15} aria-hidden="true" />Conv. Rate</p>
-            <strong className={dashboardStyles.successValue}>
-              {todayConversionRate.toFixed(todayConversionRate % 1 ? 2 : 0)}<small>%</small>
-            </strong>
-          </div>
-          <div><p><CalendarDays size={15} aria-hidden="true" />This Month</p><strong>${monthRevenue.toFixed(2)}</strong></div>
+        <section
+          className={`${dashboardStyles.panel} ${dashboardStyles.statsPanel}`}
+          aria-label={isClickReport ? "Today's total and GEO click activity" : "Today's Smartlink statistics"}
+        >
+          {isClickReport ? (
+            <>
+              <div className={styles.todayTotalClicks}>
+                <div>
+                  <span>Total clicks today</span>
+                  <strong>{todayClickCount}</strong>
+                </div>
+                {todayClickCount > 0 && (
+                  <svg
+                    viewBox="0 0 192 48"
+                    role="img"
+                    aria-label={`Today's total hourly clicks in ${SERVER_TIME_ZONE}`}
+                  >
+                    <title>Today's total hourly clicks</title>
+                    <polyline
+                      points={totalClickSparklinePoints}
+                      fill="none"
+                      stroke="#3d464d"
+                      strokeWidth="2"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                    {hourlyPerformance.map((hour, index) => hour.clicks > 0 ? (
+                      <circle
+                        key={`total-click-hour-${index}`}
+                        cx={4 + index * 8}
+                        cy={44 - (hour.clicks / maxHourly) * 36}
+                        r="2"
+                        fill="#3d464d"
+                      >
+                        <title>{`${index}:00 ${SERVER_TIME_ZONE} — ${hour.clicks} total clicks`}</title>
+                      </circle>
+                    ) : null)}
+                  </svg>
+                )}
+              </div>
+              <div className={styles.todayGeoList} aria-label="Unique clicks by country" role="list">
+                {todayGeoClickRows.length ? todayGeoClickRows.map((row, index) => {
+                  const Flag = row.code === 'XX'
+                    ? null
+                    : CountryFlags[row.code as keyof typeof CountryFlags]
+                  return (
+                    <div className={styles.todayGeoRow} key={row.code} role="listitem">
+                      <span>
+                        <i className={styles.todayGeoColor} style={{ backgroundColor: geoActivityColor(row.code, index) }} aria-hidden="true" />
+                        {Flag ? <Flag className={styles.countryFlag} aria-label={row.label} title={row.label} /> : null}
+                        {row.label}
+                      </span>
+                      <strong>{row.clicks}</strong>
+                    </div>
+                  )
+                }) : <p className={styles.todayGeoEmpty}>No clicks yet today</p>}
+              </div>
+            </>
+          ) : (
+            <>
+              <div><p><CircleDollarSign size={15} aria-hidden="true" />Revenue</p><strong>{formatStatMoney(todayRevenue)}</strong></div>
+              <div><p><ShoppingCart size={15} aria-hidden="true" />Conversions</p><strong>{todayConversions}</strong></div>
+              <div><p><MousePointer2 size={15} aria-hidden="true" />Clicks</p><strong>{todayClickCount}</strong></div>
+              <div><p><BriefcaseBusiness size={15} aria-hidden="true" />Avg. EPC</p><strong>{formatStatMoney(todayEpc)}</strong></div>
+              <div>
+                <p><BarChart3 size={15} aria-hidden="true" />Conv. Rate</p>
+                <strong className={dashboardStyles.successValue}>
+                  {todayConversionRate.toFixed(todayConversionRate % 1 ? 2 : 0)}<small>%</small>
+                </strong>
+              </div>
+              <div><p><CalendarDays size={15} aria-hidden="true" />This Month</p><strong>${monthRevenue.toFixed(2)}</strong></div>
+            </>
+          )}
         </section>
       </div>
       <section className={`${dashboardStyles.panel} ${dashboardStyles.dataPage} ${dashboardStyles.reportPanel}`}>
         <div className={`${dashboardStyles.reportHeading} ${styles.geoReportHeading}`}>
-          <h2><BarChart3 aria-hidden="true" /> Geo Reports</h2>
+          {!isClickReport ? <h2><BarChart3 aria-hidden="true" /> Geo Reports</h2> : null}
           <div className={styles.geoReportFilters}>
-            <SmartlinkReportDateFilter
-              startDate={startDate}
-              endDate={endDate}
-              presetLabel={presetLabel}
-            />
+            {!isClickReport ? (
+              <SmartlinkReportDateFilter
+                startDate={startDate}
+                endDate={endDate}
+                presetLabel={presetLabel}
+              />
+            ) : null}
             <form method="get" className={dashboardStyles.reportTools}>
               {isAllTime ? (
                 <input type="hidden" name="allTime" value="1" />
@@ -417,16 +561,14 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
           </div>
         </div>
         <div className={dashboardStyles.reportBody}>
+          {isClickReport ? <p className={styles.allTimeClickNote}>All-time click activity</p> : null}
           <div className={dashboardStyles.reportTableWrap}>
             <table className={`${dashboardStyles.dataTable} ${dashboardStyles.displayTable}`}>
               <thead>
                 <tr>
                   <th scope="col">Country</th>
-                  <th scope="col">Revenue</th>
-                  <th scope="col">Clicks</th>
-                  <th scope="col">Leads</th>
-                  <th scope="col">EPC</th>
-                  <th scope="col">CR</th>
+                  {isClickReport ? null : <><th scope="col">Revenue</th><th scope="col">Clicks</th><th scope="col">Leads</th><th scope="col">EPC</th><th scope="col">CR</th></>}
+                  {isClickReport ? <th scope="col">Clicks</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -440,27 +582,35 @@ export default async function SmartlinkReportView({ id, searchParams }: Smartlin
                         {Flag ? <Flag className={styles.countryFlag} aria-label={row.label} title={row.label} /> : null}
                         {row.label}
                       </td>
-                      <td>{formatMoney(row.revenue)}</td>
-                      <td>{row.clicks}</td>
-                      <td>{row.leads}</td>
-                      <td>{formatMoney(row.epc)}</td>
-                      <td>{formatCr(row.cr)}</td>
+                      {isClickReport ? <td>{row.clicks}</td> : (
+                        <>
+                          <td>{formatMoney(row.revenue)}</td>
+                          <td>{row.clicks}</td>
+                          <td>{row.leads}</td>
+                          <td>{formatMoney(row.epc)}</td>
+                          <td>{formatCr(row.cr)}</td>
+                        </>
+                      )}
                     </tr>
                   )
                 }) : (
                   <tr className={dashboardStyles.dataEmpty}>
-                    <td className={dashboardStyles.dataTablesEmpty} colSpan={6}>No data available</td>
+                    <td className={dashboardStyles.dataTablesEmpty} colSpan={isClickReport ? 2 : 6}>No data available</td>
                   </tr>
                 )}
               </tbody>
               <tfoot>
                 <tr className={dashboardStyles.dataTotal}>
                   <th scope="row">Total</th>
-                  <th>{formatMoney(totals.revenue)}</th>
-                  <th>{totals.clicks}</th>
-                  <th>{totals.leads}</th>
-                  <th>{formatMoney(totalEpc)}</th>
-                  <th>{formatCr(totalCr)}</th>
+                  {isClickReport ? <th>{totals.clicks}</th> : (
+                    <>
+                      <th>{formatMoney(totals.revenue)}</th>
+                      <th>{totals.clicks}</th>
+                      <th>{totals.leads}</th>
+                      <th>{formatMoney(totalEpc)}</th>
+                      <th>{formatCr(totalCr)}</th>
+                    </>
+                  )}
                 </tr>
               </tfoot>
             </table>

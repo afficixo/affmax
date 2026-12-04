@@ -43,7 +43,8 @@ export async function proxy(request: NextRequest) {
   }
 
   const isPublicSmartlinkRoute = /^\/smartlink\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:\/report)?$/i.test(path)
-  const isPublicGeoReportRoute = /^\/georeport\/[0-9a-f]{8}$/i.test(path)
+  const isPublicGeoReportRoute = /^\/georeport\/[0-9a-f]{32}$/i.test(path)
+  const isPublicClickReportRoute = /^\/clickreport\/[0-9a-f]{32}$/i.test(path)
   const isPublicPage = path === '/'
     || path === '/login'
     || path === '/signup'
@@ -53,6 +54,7 @@ export async function proxy(request: NextRequest) {
     || path.startsWith('/wall/')
     || isPublicSmartlinkRoute
     || isPublicGeoReportRoute
+    || isPublicClickReportRoute
   const isApiRoute = path.startsWith('/api/')
   if (!isPublicPage && !isApiRoute && !getCookieValue(request.headers.get('cookie') || '', 'auth-token')) {
     return NextResponse.redirect(new URL('/login', request.url))
