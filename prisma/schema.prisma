@@ -75,6 +75,21 @@ model User {
   @@map("users")
 }
 
+model ShortUrl {
+  id          String   @id
+  subdomain   String   @unique
+  trackingUrl String
+  userId      String
+  isActive    Boolean  @default(true)
+  totalClicks Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+  @@index([isActive])
+  @@map("short_urls")
+}
+
 model DashboardNewsPost {
   id        String   @id @default(cuid())
   title     String
