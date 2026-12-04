@@ -1,4 +1,10 @@
-FROM node:22-bookworm-slim AS dependencies
+FROM node:22-bookworm-slim AS base
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openssl \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM base AS dependencies
 
 WORKDIR /app
 
@@ -6,7 +12,7 @@ COPY package.json package-lock.json ./
 COPY prisma ./prisma
 RUN DATABASE_URL=postgresql://build:build@127.0.0.1:5432/build npm ci
 
-FROM node:22-bookworm-slim AS builder
+FROM base AS builder
 
 WORKDIR /app
 
@@ -20,7 +26,7 @@ COPY . .
 RUN DATABASE_URL=postgresql://build:build@127.0.0.1:5432/build npm run build
 RUN npm prune --omit=dev
 
-FROM node:22-bookworm-slim AS runner
+FROM base AS runner
 
 WORKDIR /app
 ENV NODE_ENV=production
