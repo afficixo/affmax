@@ -61,6 +61,14 @@ npx prisma migrate resolve --rolled-back 20261120193000_add_country_code_to_offe
 
 Then redeploy. The failed country-code migration contains one atomic `ALTER TABLE` statement; do not use this recovery for other failed migrations without checking their stored database error and partial effects.
 
+If Prisma reports `P3009` for `20261127000000_add_marketplace_offer_mapping` with `relation "campaign_offers" does not exist`, deploy the missing campaign-offers table migration, then run this once in the app container:
+
+```bash
+npx prisma migrate resolve --rolled-back 20261127000000_add_marketplace_offer_mapping
+```
+
+Then redeploy. The failed migration stopped on its first statement because the table was missing.
+
 PostgreSQL 18 and later use `/var/lib/postgresql` as the persistent data mount. Changing to a different PostgreSQL major version later requires a database upgrade; do not just change the image tag on volumes containing data.
 
 The app uses the primary database for normal requests. The backup receives replicated rows but is not used for reads or automatic failover. Because both databases are on the same VPS, this replica does not protect against VPS loss; configure separate off-site backups as well. PostgreSQL logical replication does not copy DDL or sequence state, so the deployment synchronizes schema changes but does not automatically promote the backup.
