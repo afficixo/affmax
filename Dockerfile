@@ -4,7 +4,7 @@ WORKDIR /app
 
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
-RUN npm ci
+RUN DATABASE_URL=postgresql://build:build@127.0.0.1:5432/build npm ci
 
 FROM node:22-bookworm-slim AS builder
 
@@ -17,7 +17,7 @@ ARG NEXT_PUBLIC_CLOUDFLARE_TURNSTILE_SITE_KEY
 
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
-RUN npm run build
+RUN DATABASE_URL=postgresql://build:build@127.0.0.1:5432/build npm run build
 RUN npm prune --omit=dev
 
 FROM node:22-bookworm-slim AS runner
