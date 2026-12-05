@@ -6,6 +6,7 @@ import {
   decodeTrackingId,
   encodeTrackingId,
   isHexTrackingId,
+  sanitizeClickReferrer,
 } from '../src/lib/tracking'
 import { formatSmartlinkSubId } from '../src/lib/smartlink'
 
@@ -78,6 +79,15 @@ test('preserves existing network query parameters when adding tracking Sub IDs',
   assert.equal(url.searchParams.get('s2'), 'source')
   assert.equal(url.searchParams.get('s3'), 'slot-2')
   assert.equal(url.searchParams.get('s4'), 'slot-3')
+})
+
+test('sanitizes click referrers by removing credentials, query strings, and fragments', () => {
+  assert.equal(
+    sanitizeClickReferrer('https://user:password@source.example/path?token=secret#section'),
+    'https://source.example/path',
+  )
+  assert.equal(sanitizeClickReferrer('javascript:alert(1)'), null)
+  assert.equal(sanitizeClickReferrer('not a URL'), null)
 })
 
 test('keeps legacy decimal tracking IDs unchanged', () => {

@@ -69,6 +69,19 @@ export function sanitizeTrackingToken(value: string | number | null | undefined)
     .slice(0, 100)
 }
 
+export function sanitizeClickReferrer(value: string | null | undefined): string | null {
+  const raw = value?.trim()
+  if (!raw) return null
+
+  try {
+    const url = new URL(raw)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+    return `${url.origin}${url.pathname}`.slice(0, 2048)
+  } catch {
+    return null
+  }
+}
+
 export type TrackingIdPrefix = 'P' | 'O'
 
 export function encodeTrackingId(value: string | number, prefix: TrackingIdPrefix): string {

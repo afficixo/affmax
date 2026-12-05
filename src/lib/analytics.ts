@@ -11,6 +11,7 @@ import {
   startOfServerDay,
   startOfServerMonth,
 } from '@/lib/server-time'
+import { sanitizeClickReferrer } from '@/lib/tracking'
 
 export type AnalyticsScope = {
   role: 'MANAGER' | 'PUBLISHER'
@@ -500,8 +501,10 @@ export async function recordOfferClick(input: {
   offerId: string
   sub1?: string
   sub2?: string
+  sub3?: string
   ipAddress?: string | null
   userAgent?: string | null
+  referrer?: string | null
   countryCode?: string | null
   smartlinkId?: string | null
   smartlinkVisitorHash?: string | null
@@ -543,9 +546,11 @@ export async function recordOfferClick(input: {
         offerId: input.offerId,
         sub1: input.sub1 || null,
         sub2: input.sub2 || null,
+        sub3: input.sub3 || null,
         ipAddress,
         countryCode: duplicate?.countryCode || null,
         userAgent,
+        referrer: sanitizeClickReferrer(input.referrer),
         smartlinkId: input.smartlinkId || null,
         isUnique: !duplicate,
       },

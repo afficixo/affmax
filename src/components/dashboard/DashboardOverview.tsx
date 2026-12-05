@@ -102,6 +102,7 @@ import {
 import { applyAffminePayoutReduction, getAffmineSourceOfferId, type AffmineOffer } from '@/lib/affmine'
 import ReportDateRangePicker from './ReportDateRangePicker'
 import AffmineOfferPicker from './AffmineOfferPicker'
+import PublisherSmartlinkClickLogs from './PublisherSmartlinkClickLogs'
 import NewsUpdatesPopover from './NewsUpdatesPopover'
 import PaymentDashboard from './PaymentDashboard'
 import ServerTime from './ServerTime'
@@ -1435,7 +1436,7 @@ export default function DashboardOverview() {
     type: 'All',
     selection: 'All',
   })
-  const [publisherSmartlinkView, setPublisherSmartlinkView] = useState<'links' | 'offers'>('links')
+  const [publisherSmartlinkView, setPublisherSmartlinkView] = useState<'links' | 'offers' | 'clicks'>('links')
   const publisherSmartlinkSelectAllRef = useRef<HTMLInputElement>(null)
   const [copiedPublisherSmartlinkId, setCopiedPublisherSmartlinkId] = useState<string | null>(null)
   const [copiedPublisherSmartlinkReportId, setCopiedPublisherSmartlinkReportId] = useState<string | null>(null)
@@ -5818,7 +5819,11 @@ export default function DashboardOverview() {
             <div className={styles.browseCampaignsHeading}>
               <h2>
                 <Link2 size={16} aria-hidden="true" />
-                {publisherSmartlinkView === 'links' ? 'YOUR SMARTLINKS' : 'CHOOSE SMARTLINK OFFERS'}
+                {publisherSmartlinkView === 'links'
+                  ? 'YOUR SMARTLINKS'
+                  : publisherSmartlinkView === 'offers'
+                    ? 'CHOOSE SMARTLINK OFFERS'
+                    : 'CLICK LOGS'}
               </h2>
             </div>
             <div className={styles.publisherSmartlinkTabs} role="group" aria-label="Smartlink views">
@@ -5838,11 +5843,21 @@ export default function DashboardOverview() {
               >
                 Choose Offers
               </button>
+              <button
+                id="publisher-smartlink-click-logs-toggle"
+                type="button"
+                aria-pressed={publisherSmartlinkView === 'clicks'}
+                onClick={() => setPublisherSmartlinkView('clicks')}
+              >
+                Click Logs
+              </button>
             </div>
-            {publisherSmartlinkError && publisherSmartlinkError !== publisherSmartlinkOfferSaveError && (
+            {publisherSmartlinkView !== 'clicks'
+              && publisherSmartlinkError
+              && publisherSmartlinkError !== publisherSmartlinkOfferSaveError && (
               <p className={styles.publisherSmartlinkError} role="alert">{publisherSmartlinkError}</p>
             )}
-            {publisherSmartlinkOfferSaveError && (
+            {publisherSmartlinkView !== 'clicks' && publisherSmartlinkOfferSaveError && (
               <div className={styles.publisherSmartlinkError} role="alert">
                 <span>{publisherSmartlinkOfferSaveError}</span>
                 <button
@@ -5854,7 +5869,9 @@ export default function DashboardOverview() {
                 </button>
               </div>
             )}
-            {publisherSmartlinkView === 'offers' ? (
+            {publisherSmartlinkView === 'clicks' ? (
+              <PublisherSmartlinkClickLogs />
+            ) : publisherSmartlinkView === 'offers' ? (
             <section
               id="publisher-smartlink-offers-panel"
               className={styles.publisherSmartlinkOffers}

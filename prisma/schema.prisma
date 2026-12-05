@@ -205,9 +205,11 @@ model OfferClick {
   smartlink       IncentiveTool? @relation("SmartlinkOfferClicks", fields: [smartlinkId], references: [id], onDelete: SetNull)
   sub1            String?
   sub2            String?
+  sub3            String?
   ipAddress       String?
   countryCode     String?
   userAgent       String?
+  referrer        String?  @db.VarChar(2048)
   isUnique        Boolean  @default(true)
   createdAt       DateTime @default(now())
 

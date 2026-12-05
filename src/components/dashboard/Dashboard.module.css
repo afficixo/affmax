@@ -6610,6 +6610,7 @@ input.reportRangeInput {
 
 .publisherSmartlinkTabs {
   display: flex;
+  flex-wrap: wrap;
   width: fit-content;
   max-width: 100%;
   gap: 2px;
@@ -6648,6 +6649,102 @@ input.reportRangeInput {
 .publisherSmartlinkTabs button:focus-visible {
   outline: 2px solid #4b9255;
   outline-offset: 2px;
+}
+
+.publisherSmartlinkClickLogs {
+  margin-top: 20px;
+}
+
+.publisherSmartlinkClickLogsMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+  color: #68756c;
+  font-size: 12px;
+}
+
+.publisherSmartlinkClickLogsMeta p {
+  margin: 0;
+}
+
+.publisherSmartlinkClickLogsTable {
+  width: 100%;
+  min-width: 1120px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  color: #59666d;
+  font-size: 12px;
+  text-align: left;
+}
+
+.publisherSmartlinkClickLogsTable th {
+  height: 53px;
+  border-top: 1px solid #e8e8e8;
+  border-bottom: 1px solid #ddd;
+  padding: 0 10px;
+  background: #fff;
+  color: #41494e;
+  font-weight: 700;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.publisherSmartlinkClickLogsTable td {
+  height: 61px;
+  border-bottom: 1px solid #ddd;
+  padding: 5px 10px;
+  white-space: nowrap;
+}
+
+.publisherSmartlinkClickLogsTable tbody tr:nth-child(even) {
+  background: #fafafa;
+}
+
+.publisherSmartlinkClickLogsTable tbody tr:hover {
+  background: #f2f7fa;
+}
+
+.publisherSmartlinkClickLogsTable th:nth-child(3),
+.publisherSmartlinkClickLogsTable td:nth-child(3) {
+  width: 110px;
+  max-width: 110px;
+  white-space: normal;
+}
+
+.publisherSmartlinkClickLogSubIds {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+}
+
+.publisherSmartlinkClickLogSubIds code {
+  overflow-wrap: anywhere;
+  color: #526357;
+  font-size: inherit;
+}
+
+.publisherSmartlinkClickLogOs {
+  display: block;
+  color: #87918a;
+  font-size: 11px;
+}
+
+.publisherSmartlinkClickLogReferrer {
+  display: block;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.publisherSmartlinkClickLogsFooter {
+  display: flex;
+  justify-content: center;
+  padding: 14px 0 0;
 }
 
 .publisherSmartlinkOffers {
